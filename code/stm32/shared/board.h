@@ -5,13 +5,8 @@ static inline void drive_off(void)
 {
     RCC->APB2ENR |= RCC_APB2ENR_IOPAEN;
     (void)RCC->APB2ENR;
-#ifdef ORIGINAL_BOARD
-    const unsigned pin = 4;
-#else
-    const unsigned pin = 3;
-#endif
-    GPIOA->BRR = 1u << pin;
-    GPIOA->CRL = (GPIOA->CRL & ~(15u << (4 * pin))) | (2u << (4 * pin));
+    GPIOA->BRR = GPIO_BRR_BR3;
+    GPIOA->CRL = (GPIOA->CRL & ~(GPIO_CRL_CNF3 | GPIO_CRL_MODE3)) | GPIO_CRL_MODE3_1;
 }
 
 /* HSI / 2 × 16，APB1 32 MHz。旧引导跳转时 PLL 已运行。 */

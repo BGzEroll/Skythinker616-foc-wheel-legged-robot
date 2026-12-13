@@ -2,6 +2,7 @@ const $=id=>document.getElementById(id)
 const names=['左前关节','左后关节','左轮','右前关节','右后关节','右轮']
 let state={devices:[],slots:[],results:[]}, firmware, pending=false, online=false, toastTimer
 const selected=new Set()
+const appVersion=v=>`v${v>>>10}.${(v>>>5)&31}.${v&31}`
 const occupied=u=>u!=='000000000000000000000000'
 const available=()=>state.devices.filter(d=>!d.conflict)
 const find=u=>state.devices.find(d=>d.uid===u)
@@ -53,7 +54,7 @@ function render(){
     return `<div class="row">
       <label><input type="checkbox" data-check="${d.uid}" ${selected.has(d.uid)?'checked':''} ${disabled(blocked||d.conflict)}><b>${names[k]||'未绑定'}</b></label>
       <div><code>CAN ${d.id}</code><code class="sub">${d.uid}</code></div>
-      <div><span class="badge ${d.app&&!d.conflict?'':'warn'}">${d.conflict?'地址冲突':d.app?'应用 v'+d.version:'引导模式'}</span><small>Boot v${d.boot} · HW ${d.hardware}</small></div>
+      <div><span class="badge ${d.app&&!d.conflict?'':'warn'}">${d.conflict?'地址冲突':d.app?'应用 '+appVersion(d.version):'引导模式'}</span><small>引导 v${d.boot}</small></div>
       <div><small>实时槽位</small>${d.slot?'S'+d.slot:'未分配'}</div>
       <div class="actions"><button data-blink="${d.uid}" ${disabled(blocked||!d.app||d.conflict)}>闪灯</button>
       <select aria-label="绑定位置" data-bind="${d.uid}" ${disabled(blocked||!d.app||d.conflict)}>
@@ -129,7 +130,7 @@ async function choose(f){
   if(!f)return
   firmware=null;render()
   $('filename').textContent=f.name
-  $('meta').textContent='请选择有效的 WHL2 应用固件'
+  $('meta').textContent='请选择有效的 STM32 应用固件'
   if(!/\.bin$/i.test(f.name)||f.size<36||f.size>28664)return
   const data=await f.arrayBuffer(), v=new DataView(data), version=v.getUint32(32,true)
   const stack=v.getUint32(0,true), entry=v.getUint32(4,true)
@@ -138,7 +139,7 @@ async function choose(f){
      entry<0x08000809||entry>=0x08000800+f.size)return
   const crc=crc32(new Uint8Array(data))
   firmware={version,data,crc}
-  $('meta').textContent=`应用 v${version} · ${f.size.toLocaleString()} 字节 · CRC32 ${crc}`
+  $('meta').textContent=`应用 ${appVersion(version)} · ${f.size.toLocaleString()} 字节 · CRC32 ${crc}`
   render()
 }
 $('file').onchange=e=>choose(e.target.files[0])
@@ -146,7 +147,7 @@ $('drop').ondragover=e=>{e.preventDefault();$('drop').classList.add('drag')}
 $('drop').ondragleave=()=>$('drop').classList.remove('drag')
 $('drop').ondrop=e=>{e.preventDefault();$('drop').classList.remove('drag');choose(e.dataTransfer.files[0])}
 $('update').onclick=()=>{
-  if(confirm(`将以下设备升级至 v${firmware.version}？\n${[...selected].map(title).join('、')}\n请确保电机已停转，并保持供电。`))
+  if(confirm(`将以下设备升级至 ${appVersion(firmware.version)}？\n${[...selected].map(title).join('、')}\n请确保电机已停转，并保持供电。`))
     post(`update?uid=${[...selected].join(',')}&crc=${firmware.crc}`,firmware.data)
 }
 let ws, last=0, polling=false

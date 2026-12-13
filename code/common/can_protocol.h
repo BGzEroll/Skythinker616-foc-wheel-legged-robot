@@ -5,7 +5,7 @@
 enum {
     STOP_ALL = 0, CONTROL_A = 0x080, CONTROL_B = 0x081,
     FEEDBACK_BASE = 0x110, SLOT_COUNT = 6, CONTROL_ENABLE = 1,
-    MAX_IMAGE = 28664, BOARD_VERSION = 1
+    MAX_IMAGE = 28664
 };
 
 typedef struct {
@@ -31,8 +31,8 @@ enum {
     OK, BAD_FRAME, BAD_STATE, BAD_OFFSET, FLASH_ERROR, BAD_IMAGE
 };
 typedef struct {
-    uint8_t app, slot, boot, hardware;
-    uint16_t version, flags;
+    uint8_t app, slot, boot, reserved;
+    uint16_t version, flags;  /* 应用版本从高到低为主 6 位、次 5 位、修订 5 位 */
 } DeviceInfo;
 
 static inline uint32_t can_crc32(const void *buf, unsigned size)

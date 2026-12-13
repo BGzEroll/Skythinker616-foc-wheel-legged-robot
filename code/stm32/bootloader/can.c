@@ -29,7 +29,8 @@ void can_poll(bool *stay)
     unsigned status = BAD_FRAME;
     switch (cmd) {
     case DISCOVER:
-        reply(address, INFO, (BOOT_VERSION << 16) | (BOARD_VERSION << 24), 0, 8);
+        /* 保留字节维持 1，使引导 v3 镜像与已装机版本一致。 */
+        reply(address, INFO, (BOOT_VERSION << 16) | (1u << 24), 0, 8);
         return;
     case GET_UID:
         reply_uid(address, msg.h[0] & 255);

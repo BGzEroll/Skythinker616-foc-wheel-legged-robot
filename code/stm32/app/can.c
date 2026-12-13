@@ -3,10 +3,6 @@
 #include "motor.h"
 #include "boot_interface.h"
 
-#if APP_VERSION < 1 || APP_VERSION > 65535
-#error "APP_VERSION must be 1..65535"
-#endif
-
 static unsigned address, slot;
 static unsigned seq_a = 256;  /* 0..255 是有效序号。 */
 
@@ -50,8 +46,7 @@ static void management(unsigned cmd, unsigned len, uint8_t value)
     /* v2 的向量表保留字为零，v3 起从实际引导镜像读取版本。 */
     unsigned boot = IAP_VERSION_WORD;
     if (!boot) boot = 2;
-    reply(address, INFO, 1 | (slot << 8) | (boot << 16) | (BOARD_VERSION << 24),
-          APP_VERSION, 8);
+    reply(address, INFO, 1 | (slot << 8) | (boot << 16), APP_VERSION, 8);
 }
 
 void can_poll(void)

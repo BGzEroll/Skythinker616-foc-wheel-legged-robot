@@ -37,9 +37,9 @@ static esp_err_t status(httpd_req_t *r)
         Device *d = &s.devices[i];
         DeviceInfo v = d->info;
         p += sprintf(p,"%s{\"uid\":\"" UID_FMT "\",\"id\":\"%06lX\",\"app\":%u,"
-                     "\"slot\":%u,\"version\":%u,\"boot\":%u,\"hardware\":%u,\"conflict\":%d}",
+                     "\"slot\":%u,\"version\":%u,\"boot\":%u,\"conflict\":%d}",
                      i ? "," : "",WORDS(d->uid),device_address(&d->uid),
-                     v.app,v.slot,v.version,v.boot,v.hardware,d->conflict);
+                     v.app,v.slot,v.version,v.boot,d->conflict);
     }
     p += sprintf(p,"],\"late\":%u,\"overrun\":%u,",s.late,s.overrun);
     p += sprintf(p,"\"cycles\":%u,\"us\":%u,\"slots\":[",s.cycles,s.elapsed_us);

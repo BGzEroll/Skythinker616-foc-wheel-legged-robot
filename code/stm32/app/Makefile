@@ -1,6 +1,14 @@
-APP_VERSION ?= 5
+APP_VERSION ?= 1.0.0
+# 主版本 6 位，次版本和修订号各 5 位。零留给引导模式。
+VERSION_CODE := $(shell echo '$(APP_VERSION)' | awk -F. '\
+    /^[0-9]+\.[0-9]+\.[0-9]+$$/ && $$1 < 64 && $$2 < 32 && $$3 < 32 \
+    { print $$1 * 1024 + $$2 * 32 + $$3 }')
+ifeq ($(filter-out 0,$(VERSION_CODE)),)
+$(error APP_VERSION 应为 0.0.1 至 63.31.31，次版本和修订号最大为 31)
+endif
+
 IMAGE := app-$(APP_VERSION)
 SCRIPT := app.ld
 SOURCES := main.c can.c encoder.c motor.c
-CPPFLAGS += -DAPP_VERSION=$(APP_VERSION)
+CPPFLAGS += -DAPP_VERSION=$(VERSION_CODE)
 include ../shared/build.mk
