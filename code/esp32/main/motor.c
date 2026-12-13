@@ -1,0 +1,208 @@
+#include <stdlib.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/semphr.h"
+#include "esp_log.h"
+#include "esp_timer.h"
+#include "driver/gptimer.h"
+#include "can.h"
+
+static QueueHandle_t jobs;
+static SemaphoreHandle_t lock;
+static Status live, view;
+static const UID empty;
+
+void motor_publish(void)
+{
+    xSemaphoreTake(lock, portMAX_DELAY);
+    view = live;
+    if (uxQueueMessagesWaiting(jobs)) view.busy = true;
+    xSemaphoreGive(lock);
+}
+
+void snapshot(Status *out)
+{
+    xSemaphoreTake(lock, portMAX_DELAY);
+    *out = view;
+    xSemaphoreGive(lock);
+}
+
+bool submit(const Job *job)
+{
+    xSemaphoreTake(lock, portMAX_DELAY);
+    bool ok = !view.busy && xQueueSend(jobs, job, 0);
+    if (ok) view.busy = true;
+    xSemaphoreGive(lock);
+    return ok;
+}
+
+static int bound(UID uid)
+{
+    for (int i = 0; i < SLOT_COUNT; ++i)
+        if (uid_equal(live.binding[i], uid)) return i+1;
+    return 0;
+}
+
+Device *motor_find(UID uid)
+{
+    for (int i = 0; i < live.count; i++)
+        if (!live.devices[i].conflict && uid_equal(live.devices[i].uid, uid)) return &live.devices[i];
+    return NULL;
+}
+
+static void discover(void)
+{
+    unsigned ids[SLOT_COUNT];
+    DeviceInfo info[SLOT_COUNT];
+    bool duplicate[SLOT_COUNT] = {0};
+    int n = 0;
+    can_flush();
+    uint8_t zero = 0;
+    can_send(CAN_EXT(DISCOVER, BROADCAST), &zero, 1);
+    Frame f;
+    int64_t end = esp_timer_get_time() + 30000, left;
+    while ((left=end-esp_timer_get_time()) > 0 && can_receive(&f, left)) {
+        if ((f.id >> 24) != INFO || f.len != 8) continue;
+        unsigned id = f.id & BROADCAST;
+        int i = 0;
+        while (i < n && ids[i] != id) i++;
+        if (i < n) duplicate[i] = true;
+        else if (n < SLOT_COUNT) {
+            ids[n] = id;
+            memcpy(&info[n++], f.data, 8);
+        }
+    }
+    live.count = 0;
+    for (int i = 0; i < n; i++) {
+        UID uid;
+        if (!can_identity(ids[i], &uid)) continue;
+        Device *d = &live.devices[live.count++];
+        *d = (Device){uid,info[i],duplicate[i]};
+        if (!d->conflict && d->info.app && d->info.slot != bound(uid))
+            can_describe(ids[i], ASSIGN_SLOT, bound(uid), &d->info);
+    }
+    if (!live.scans) ESP_LOGI("hub","Discovered %d nodes, first %06X",live.count,live.count ? uid_address(live.devices[0].uid) : 0);
+    live.scans++;
+}
+
+static bool assign(UID uid, int slot)
+{
+    int old = bound(uid);
+    Device *d = motor_find(uid);
+    if (slot && (!d || !d->info.app || !uid_equal(live.binding[slot-1], empty))) return false;
+    if (!slot && !old) return false;
+    if (d && d->info.app && (!can_describe(uid_address(uid),ASSIGN_SLOT,slot,&d->info) ||
+                              d->info.slot != slot)) return false;
+    if (old) live.binding[old-1] = empty;
+    if (slot) live.binding[slot-1] = uid;
+    return config_save(live.binding);
+}
+
+static bool tick(gptimer_handle_t timer, const gptimer_alarm_event_data_t *event, void *task)
+{
+    BaseType_t wake = pdFALSE;
+    vTaskNotifyGiveFromISR(task,&wake);
+    return wake == pdTRUE;
+}
+
+static void sample(void)
+{
+    memset(live.samples,0,sizeof live.samples);
+    live.cycles = live.late = live.overrun = 0;
+    can_flush();
+    gptimer_handle_t timer;
+    const gptimer_config_t cfg = {
+        .clk_src=GPTIMER_CLK_SRC_DEFAULT,.direction=GPTIMER_COUNT_UP,.resolution_hz=1000000
+    };
+    const gptimer_event_callbacks_t cb = {.on_alarm=tick};
+    const gptimer_alarm_config_t alarm = {.alarm_count=1000,.flags.auto_reload_on_alarm=true};
+    ESP_ERROR_CHECK(gptimer_new_timer(&cfg,&timer));
+    ESP_ERROR_CHECK(gptimer_register_event_callbacks(timer,&cb,xTaskGetCurrentTaskHandle()));
+    ESP_ERROR_CHECK(gptimer_set_alarm_action(timer,&alarm));
+    ESP_ERROR_CHECK(gptimer_enable(timer));
+    ulTaskNotifyTake(pdTRUE,0);
+    int64_t start = esp_timer_get_time();
+    ESP_ERROR_CHECK(gptimer_start(timer));
+    for (int i = 0; i < 1000; i++) {
+        ControlFrame cmd = {.sequence = i};
+        if (!can_send(CONTROL_A,&cmd,8) || !can_send(CONTROL_B,&cmd,8)) break;
+        live.cycles++;
+        if (ulTaskNotifyTake(pdTRUE,portMAX_DELAY)>1) live.overrun++;
+        Frame f;
+        while (can_receive(&f, 0)) {
+            unsigned slot = f.id - FEEDBACK_BASE;
+            if (slot >= SLOT_COUNT || f.len != 4) continue;
+            if ((f.data[1]>>4) != (i&15)) { live.late++; continue; }
+            FeedbackFrame fb;
+            memcpy(&fb,f.data,4);
+            live.samples[slot]++;
+            live.angle[slot] = fb.angle_seq & 4095;
+            live.speed[slot] = fb.speed_centi_rad_s;
+        }
+    }
+    live.elapsed_us = esp_timer_get_time() - start;
+    gptimer_stop(timer);
+    gptimer_disable(timer);
+    gptimer_del_timer(timer);
+    ESP_LOGI("can","%u groups, %u late replies, %u timer overruns",live.cycles,live.late,live.overrun);
+}
+
+static void worker(void *arg)
+{
+    can_init();
+    Job j;
+    discover();
+    live.message = "就绪";
+    motor_publish();
+    for (;;) {
+        if (!xQueueReceive(jobs,&j,pdMS_TO_TICKS(2000))) {
+            discover();
+            motor_publish();
+            continue;
+        }
+        live.busy = true;
+        live.message = "处理中";
+        motor_publish();
+        can_flush();
+        switch (j.action) {
+        case BIND:
+            live.message = assign(j.target[0],j.slot) ? "已保存位置" : "绑定失败，请检查设备和位置";
+            memset(live.samples,0,sizeof live.samples);
+            live.cycles = live.elapsed_us = live.late = live.overrun = 0;
+            break;
+        case BLINK: {
+            Device *d = motor_find(j.target[0]);
+            live.message = d && d->info.app && can_describe(uid_address(d->uid),IDENTIFY,0,&d->info)
+                ? "指示灯闪烁 3 秒" : "设备没有应答";
+            break;
+        }
+        case UPDATE:
+            upgrade_batch(&j, &live);
+            free(j.image);
+            break;
+        case SAMPLE:
+            sample();
+            live.message = live.cycles == 1000 ? "零电压测试完成" : "发送超时";
+            break;
+        case RECOVER:
+            live.message = "等待进入引导，请在 9 秒内重启目标板";
+            motor_publish();
+            live.message = recover(j.target[0]) ? "已请求停留在引导" : "引导没有应答";
+            break;
+        case SCAN:
+            live.message = "扫描完成";
+            break;
+        }
+        discover();
+        live.busy = false;
+        motor_publish();
+    }
+}
+
+void motor_init(void)
+{
+    lock = xSemaphoreCreateMutex();
+    jobs = xQueueCreate(1,sizeof(Job));
+    config_load(live.binding);
+    xTaskCreatePinnedToCore(worker, "can", 5120, NULL, 14, NULL, 1);
+}

@@ -1,0 +1,152 @@
+const $=id=>document.getElementById(id)
+const names=['左前关节','左后关节','左轮','右前关节','右后关节','右轮']
+let state={devices:[],slots:[],results:[]}, firmware, pending=false, online=false, toastTimer
+const selected=new Set()
+const occupied=u=>u!=='000000000000000000000000'
+const available=()=>state.devices.filter(d=>!d.conflict)
+const find=u=>state.devices.find(d=>d.uid===u)
+const position=u=>state.slots.findIndex(s=>s.uid===u)
+const disabled=b=>b?'disabled':''
+const title=u=>names[position(u)]||find(u)?.id||u.slice(0,8)
+function notice(t){
+  $('toast').textContent=t;$('toast').hidden=false
+  clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,3500)
+}
+function html(id,value){
+  const e=$(id)
+  if(e.dataset.last!==value && !(e.contains(document.activeElement) && document.activeElement.tagName==="SELECT")){
+    e.innerHTML=value;e.dataset.last=value
+  }
+}
+function render(){
+  const {devices,slots,results,cycles,us,busy,message}=state
+  const blocked=!online||pending||busy
+  $('link').textContent=online?'已连接':'未连接'
+  $('link').classList.toggle('warn',!online)
+  $('summary').textContent=`${devices.length} 台在线  ·  ${slots.filter(s=>occupied(s.uid)).length} / 6 已绑定  ·  CAN 1 Mbit/s`
+  $('message').textContent=pending?'正在提交':message||''
+  for(const id of ['scan','sample','recover','all']) $(id).disabled=blocked
+  $('older').disabled=blocked||!firmware
+  if(!busy) for(const u of selected) if(!find(u)||find(u).conflict) selected.delete(u)
+  $('all').textContent=selected.size&&selected.size===available().length?'取消全选':'全选'
+  $('update').disabled=blocked||!firmware||!selected.size
+  $('update').textContent=`升级所选设备 (${selected.size})`
+  html('devices',devices.map(d=>{
+    const k=position(d.uid)
+    return `<div class="row">
+      <label><input type="checkbox" data-check="${d.uid}" ${selected.has(d.uid)?'checked':''} ${disabled(blocked||d.conflict)}><b>${names[k]||'未绑定'}</b></label>
+      <div><code>CAN ${d.id}</code><code class="sub">${d.uid}</code></div>
+      <div><span class="badge ${d.app&&!d.conflict?'':'warn'}">${d.conflict?'地址冲突':d.app?'应用 v'+d.version:'引导模式'}</span><small>Boot v${d.boot} · HW ${d.hardware}</small></div>
+      <div><small>实时槽位</small>${d.slot?'S'+d.slot:'未分配'}</div>
+      <div class="actions"><button data-blink="${d.uid}" ${disabled(blocked||!d.app||d.conflict)}>闪灯</button>
+      <select aria-label="绑定位置" data-bind="${d.uid}" ${disabled(blocked||!d.app||d.conflict)}>
+      <option value="0">${k<0?'绑定位置':'解除绑定'}</option>
+      ${slots.map((s,i)=>`<option value="${i+1}" ${i===k?'selected':disabled(occupied(s.uid))}>${names[i]}</option>`).join('')}</select></div>
+    </div>`
+  }).join('')||'<div class="empty">暂未发现支持新版协议的驱动板</div>')
+  html('slots',slots.map((s,i)=>{
+    const d=find(s.uid)
+    return `<div class="slot"><div class="bar"><b>S${i+1}　${names[i]}</b>
+    <span class="sub">${d?'在线':occupied(s.uid)?'离线':'空闲'}</span></div>
+    ${occupied(s.uid)?`<code>${s.uid}</code><div class="actions"><button data-bind="${s.uid}" ${disabled(blocked)}>解绑</button>
+    <button data-copy="${s.uid}">填入恢复区</button></div>`:'<p class="sub">尚未绑定设备</p>'}</div>`
+  }).join(''))
+  $('timing').textContent=us?`已提交 ${cycles} 组 · 用时 ${(us/1000).toFixed(2)} ms · 平均 ${(cycles*1e6/us).toFixed(1)} Hz · 错序或迟到 ${state.late} 帧 · 定时超期 ${state.overrun} 次`:'尚未测试'
+  html('feedback',slots.map((s,i)=>`<div class="slot"><b>S${i+1}　${names[i]}</b><p>${s.count} / 1000 次同周期反馈</p>
+    <small>${s.count?`${(s.angle*360/4096).toFixed(2)}° · ${(s.speed/100).toFixed(2)} rad/s`:'—'}</small></div>`).join(''))
+  html('results',results.map(r=>`<div><div class="bar"><b>${title(r.uid)}</b><span>${r.phase} · ${r.progress}%</span></div><progress max="100" value="${r.progress}"></progress></div>`).join(''))
+}
+async function post(path,body){
+  pending=true;render()
+  try{
+    const r=await fetch('/api/'+path,{method:'POST',body})
+    if(!r.ok)throw Error(await r.text())
+    state.busy=1
+  }catch(e){notice(e.message)}
+  finally{pending=false;render()}
+}
+document.querySelectorAll('nav button').forEach((b,i)=>b.onclick=()=>{
+  document.querySelector('nav .active').classList.remove('active')
+  b.classList.add('active')
+  document.querySelectorAll('section').forEach((s,j)=>s.hidden=i!==j)
+})
+$('host').textContent=location.host
+$('scan').onclick=()=>post('scan')
+$('sample').onclick=()=>post('sample')
+$('recover').onclick=()=>{
+  const u=$('uid').value.trim()
+  if(/^[0-9a-f]{24}$/i.test(u))post('recover?uid='+u)
+  else notice('请填写完整 UID')
+}
+document.addEventListener('change',e=>{
+  const t=e.target,{check,bind}=t.dataset
+  if(check){t.checked?selected.add(check):selected.delete(check);render()}
+  if(bind){t.blur();post(`bind?uid=${bind}&slot=${t.value}`)}
+})
+document.addEventListener('click',e=>{
+  const t=e.target,{blink,bind,copy}=t.dataset
+  if(blink){t.blur();post('blink?uid='+blink)}
+  if(bind&&t.tagName==='BUTTON'){t.blur();post('bind?uid='+bind+'&slot=0')}
+  if(copy){$('uid').value=copy;$('uid').focus()}
+})
+$('all').onclick=()=>{
+  const all=available()
+  if(selected.size===all.length) selected.clear()
+  else all.forEach(d=>selected.add(d.uid))
+  render()
+}
+$('older').onclick=()=>{
+  selected.clear()
+  available().filter(d=>d.version<firmware.version).forEach(d=>selected.add(d.uid))
+  render()
+}
+function crc32(data){
+  let c=-1
+  for(const b of data){
+    c^=b
+    for(let j=0;j<8;j++) c=(c>>>1)^((c&1)?0xedb88320:0)
+  }
+  return ((~c)>>>0).toString(16).padStart(8,'0').toUpperCase()
+}
+async function choose(f){
+  if(!f)return
+  firmware=null;render()
+  $('filename').textContent=f.name
+  $('meta').textContent='请选择有效的 WHL2 应用固件'
+  if(!/\.bin$/i.test(f.name)||f.size<36||f.size>28664)return
+  const data=await f.arrayBuffer(), v=new DataView(data), version=v.getUint32(32,true)
+  const stack=v.getUint32(0,true), entry=v.getUint32(4,true)
+  if(v.getUint32(28,true)!==0x324c4857||!version||version>65535||
+     stack<=0x20000000||stack>0x200027f8||(stack&7)||!(entry&1)||
+     entry<0x08000809||entry>=0x08000800+f.size)return
+  const crc=crc32(new Uint8Array(data))
+  firmware={version,data,crc}
+  $('meta').textContent=`应用 v${version} · ${f.size.toLocaleString()} 字节 · CRC32 ${crc}`
+  render()
+}
+$('file').onchange=e=>choose(e.target.files[0])
+$('drop').ondragover=e=>{e.preventDefault();$('drop').classList.add('drag')}
+$('drop').ondragleave=()=>$('drop').classList.remove('drag')
+$('drop').ondrop=e=>{e.preventDefault();$('drop').classList.remove('drag');choose(e.dataTransfer.files[0])}
+$('update').onclick=()=>{
+  if(confirm(`将以下设备升级至 v${firmware.version}？\n${[...selected].map(title).join('、')}\n请确保电机已停转，并保持供电。`))
+    post(`update?uid=${[...selected].join(',')}&crc=${firmware.crc}`,firmware.data)
+}
+let ws, last=0, polling=false
+function update(s){last=Date.now();state=s;online=true;render()}
+function connect(){
+  ws=new WebSocket('ws://'+location.host+'/ws')
+  ws.onmessage=e=>update(JSON.parse(e.data))
+  ws.onclose=()=>setTimeout(connect,3000)
+}
+async function refresh(){
+  if(ws.readyState===1)ws.send('?')
+  if(!polling&&Date.now()-last>1800){
+    polling=true
+    try{update(await (await fetch('/api/status',{signal:AbortSignal.timeout(3000)})).json())}
+    catch{online=false;render()}
+    finally{polling=false}
+  }
+  setTimeout(refresh,state.busy?180:750)
+}
+connect();refresh()
