@@ -8,9 +8,10 @@
 .rept 5
     .word Default_Handler
 .endr
-.word image_magic
-.word image_version
-.rept 50
+.word 0
+.word BOOT_VERSION
+/* 引导全程轮询，仅保留 16 个内核向量。 */
+.rept 7
     .word Default_Handler
 .endr
 

@@ -49,8 +49,10 @@ static esp_err_t status(httpd_req_t *r)
     p += sprintf(p,"],\"results\":[");
     for (int i=0;i<s.results;i++) {
         Result *v = &s.result[i];
-        p += sprintf(p,"%s{\"uid\":\"" UID_FMT "\",\"phase\":\"%s\",\"progress\":%u}",
-                     i ? "," : "",WORDS(v->uid),v->phase,v->progress);
+        p += sprintf(p,"%s{\"uid\":\"" UID_FMT "\",\"phase\":\"%s\",\"progress\":%u,"
+                     "\"error\":%d,\"offset\":%d,\"received\":%d}",
+                     i ? "," : "",WORDS(v->uid),v->phase,v->progress,
+                     v->error,v->offset,v->received);
     }
     p += sprintf(p,"]}");
     if (r->user_ctx) {

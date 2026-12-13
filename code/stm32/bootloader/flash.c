@@ -1,5 +1,6 @@
-#include <stdbool.h>
-#include "board.h"
+#include "flash.h"
+#include "stm32f103x6.h"
+#include "can_protocol.h"
 
 #define FLASH_PAGE_SIZE 1024u
 #define APP_START ((uintptr_t)__app_start)
@@ -7,7 +8,6 @@
 #define FLASH_ERRORS (FLASH_SR_PGERR | FLASH_SR_WRPRTERR)
 
 extern const uint8_t __app_start[], __app_end[], __stack_top[];
-void iap_jump(uint32_t stack, uint32_t entry) __attribute__((noreturn));
 
 /* The length is programmed last. Erased flash has an invalid length. */
 struct image_info {
@@ -19,6 +19,13 @@ struct image_info {
 static uint16_t image_size;
 static uint16_t received;
 static uint32_t expected_crc;
+static bool committed;
+static const volatile struct image_info *const info = (const volatile struct image_info *)APP_END;
+
+uint16_t bytes_received(void)
+{
+    return received;
+}
 
 static void flash_unlock(void)
 {
@@ -70,7 +77,7 @@ static bool image_valid(uint16_t size, uint32_t crc)
            can_crc32((const void *)APP_START, size) == crc;
 }
 
-static uint8_t begin_update(uint16_t size, uint32_t crc)
+uint8_t begin_update(uint16_t size, uint32_t crc)
 {
     if (!size_valid(size)) {
         return BAD_FRAME;
@@ -79,6 +86,7 @@ static uint8_t begin_update(uint16_t size, uint32_t crc)
         return OK; /* BEGIN reply was lost before the first DATA frame. */
     }
 
+    committed = false;
     image_size = 0;
     received = 0;
     uintptr_t info_page = APP_END & ~(uintptr_t)(FLASH_PAGE_SIZE - 1u);
@@ -98,7 +106,7 @@ static uint8_t begin_update(uint16_t size, uint32_t crc)
     return OK;
 }
 
-static uint8_t receive_data(uint16_t offset, const uint16_t *data)
+uint8_t receive_data(uint16_t offset, const uint16_t *data)
 {
     if (!image_size) return BAD_STATE;
     if (offset < received && offset == ((received - 1u) / 6u) * 6u) return OK;
@@ -122,13 +130,12 @@ static uint8_t receive_data(uint16_t offset, const uint16_t *data)
     return OK;
 }
 
-static uint8_t finish_update(void)
+uint8_t finish_update(void)
 {
     if (!image_size || received != image_size) {
         return BAD_STATE;
     }
-    const volatile struct image_info *info = (const volatile struct image_info *)APP_END;
-    if (info->size == image_size) {
+    if (committed) {
         return OK;
     }
     if (!image_valid(image_size, expected_crc)) {
@@ -145,69 +152,12 @@ static uint8_t finish_update(void)
         image_size = 0;
         return FLASH_ERROR;
     }
+    committed = true;
     return OK;
 }
 
-void firmware_main(void)
+bool app_valid(void)
 {
-    board_init();
-    bool stay = ((RCC->CSR & RCC_CSR_SFTRSTF) && IAP_BOOT_FLAG == IAP_BOOT_MAGIC)
-                || button_pressed();
-    RCC->CSR |= RCC_CSR_RMVF;
-    IAP_BOOT_FLAG = 0;
-    can_init();
-    const volatile struct image_info *info = (const volatile struct image_info *)APP_END;
-    SysTick->LOAD = 2400000 - 1; // 64 MHz / 8, 300 ms
-    SysTick->VAL = 0;
-    SysTick->CTRL = SysTick_CTRL_ENABLE_Msk;
-    for (;;) {
-        if (!stay && (SysTick->CTRL & SysTick_CTRL_COUNTFLAG_Msk)) {
-            stay = true;
-            if (image_valid(info->size, info->crc)) {
-                const uint32_t *vectors = (const uint32_t *)APP_START;
-                SysTick->CTRL = 0;
-                SCB->VTOR = APP_START;
-                __DSB();
-                __ISB();
-                iap_jump(vectors[0], vectors[1]);
-            }
-        }
-        if (!(CAN1->RF0R & CAN_RF0R_FMP0)) continue;
-        CAN_FIFOMailBox_TypeDef *rx = &CAN1->sFIFOMailBox[0];
-        unsigned cmd = rx->RIR >> 27;
-        unsigned len = rx->RDTR & 15;
-        union { uint32_t w[2]; uint16_t h[4]; } msg = {{rx->RDLR, rx->RDHR}};
-        CAN1->RF0R = CAN_RF0R_RFOM0;
-        unsigned status = BAD_FRAME;
-        switch (cmd) {
-        case DISCOVER:
-        case GET_UID:
-            describe(cmd, msg.h[0] & 255, 0, 0, 0);
-            continue;
-        case ENTER_BOOT:
-            stay = true;
-            status = OK;
-            break;
-        case BEGIN_UPDATE:
-            if (stay && len == 6)
-                status = begin_update(msg.h[0], (msg.w[0] >> 16) | (msg.w[1] << 16));
-            break;
-        case WRITE_DATA:
-            if (len == 8) status = receive_data(msg.h[0], msg.h + 1);
-            break;
-        case FINISH_UPDATE:
-            status = finish_update();
-            break;
-        case RUN_APP:
-            status = image_valid(info->size, info->crc) ? OK : BAD_IMAGE;
-            break;
-        default:
-            continue;
-        }
-        reply(ACK, cmd | (status << 8) | ((uint32_t)received << 16), 0, 4);
-        if (cmd == RUN_APP && status == OK) {
-            while (!(CAN1->TSR & CAN_TSR_TME0)) {}
-            NVIC_SystemReset();
-        }
-    }
+    /* 仅复用本次 FINISH 已校验且成功提交的结果。复位清零后重新校验。 */
+    return committed || image_valid(info->size, info->crc);
 }

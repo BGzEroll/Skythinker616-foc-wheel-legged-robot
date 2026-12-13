@@ -24,6 +24,7 @@ typedef struct {
     UID uid;
     unsigned progress;
     const char *phase;
+    int error, offset, received;
 } Result;
 typedef struct {
     UID binding[SLOT_COUNT];

@@ -18,6 +18,23 @@ function html(id,value){
     e.innerHTML=value;e.dataset.last=value
   }
 }
+const upgradeErrors={
+  '-2':'应答偏移不匹配', '-1':'CAN 应答超时',
+  1:'帧格式或长度错误', 2:'升级状态不符', 3:'数据偏移错误',
+  4:'Flash 擦写失败', 5:'固件格式或 CRC32 校验失败'
+}
+const hexOffset=n=>'0x'+n.toString(16).toUpperCase().padStart(4,'0')
+function upgradeResult(r){
+  const detail=[]
+  if(r.error){
+    detail.push((upgradeErrors[r.error]||'未知错误')+'（'+r.error+'）')
+    if(r.offset>=0)detail.push('失败帧偏移 '+hexOffset(r.offset))
+    if(r.received>=0)detail.push('已确认 '+r.received+' 字节')
+  }
+  return `<div><div class="bar"><b>${title(r.uid)}</b><span>${r.phase} · ${r.progress}%</span></div>
+    <progress max="100" value="${r.progress}"></progress>
+    ${detail.length?`<small class="badge warn">${detail.join(' · ')}</small>`:''}</div>`
+}
 function render(){
   const {devices,slots,results,cycles,us,busy,message}=state
   const blocked=!online||pending||busy
@@ -54,7 +71,7 @@ function render(){
   $('timing').textContent=us?`已提交 ${cycles} 组 · 用时 ${(us/1000).toFixed(2)} ms · 平均 ${(cycles*1e6/us).toFixed(1)} Hz · 错序或迟到 ${state.late} 帧 · 定时超期 ${state.overrun} 次`:'尚未测试'
   html('feedback',slots.map((s,i)=>`<div class="slot"><b>S${i+1}　${names[i]}</b><p>${s.count} / 1000 次同周期反馈</p>
     <small>${s.count?`${(s.angle*360/4096).toFixed(2)}° · ${(s.speed/100).toFixed(2)} rad/s`:'—'}</small></div>`).join(''))
-  html('results',results.map(r=>`<div><div class="bar"><b>${title(r.uid)}</b><span>${r.phase} · ${r.progress}%</span></div><progress max="100" value="${r.progress}"></progress></div>`).join(''))
+  html('results',results.map(upgradeResult).join(''))
 }
 async function post(path,body){
   pending=true;render()

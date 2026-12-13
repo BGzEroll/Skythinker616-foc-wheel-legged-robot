@@ -1,15 +1,10 @@
 ENTRY(Reset_Handler)
-image_magic = DEFINED(APP_BUILD) ? 0x324c4857 : 0;
-image_version = DEFINED(APP_BUILD) ? VERSION_CODE : 0;
-
 __app_start = 0x08000800;
 __app_end = 0x080077F8;
-__image_start = DEFINED(APP_BUILD) ? __app_start : 0x08000000;
-__image_end = DEFINED(APP_BUILD) ? __app_end : __app_start;
 
 MEMORY
 {
-    IMAGE (rx) : ORIGIN = __image_start, LENGTH = __image_end - __image_start
+    IMAGE (rx) : ORIGIN = 0x08000000, LENGTH = 2K
     RAM (rwx)  : ORIGIN = 0x20000000, LENGTH = 10K - 8
 }
 
@@ -23,6 +18,9 @@ SECTIONS
         *(.text*)
         *(.rodata*)
     } > IMAGE
+
+    .data : { *(.data*) } > RAM AT> IMAGE
+    ASSERT(SIZEOF(.data) == 0, "Bootloader requires zero-initialized RAM")
 
     .bss (NOLOAD) :
     {
