@@ -2,12 +2,18 @@
 #include "encoder.h"
 
 /* 二阶 PLL 的两个增益，时间单位为 ms，系数采用 Q12。 */
-enum {
-    PLL_BW = 450,
-    PLL_P = (2 * PLL_BW * 4096 + 500) / 1000,
-    PLL_I = (PLL_BW * PLL_BW * 4096 + 500000) / 1000000
-};
+static int pll_p=3686, pll_i=829;
+static volatile unsigned filter=3 | (AS5600_FTH << 2);
+static volatile int active_filter=-1;
 
+void encoder_configure(int pll, int sf, int fth)
+{
+    pll_p=(2*pll*4096+500)/1000;
+    pll_i=(pll*pll*4096+500000)/1000000;
+    filter=sf | (fth << 2);
+}
+
+int encoder_configured(void) { return active_filter==(int)filter; }
 static volatile uint8_t bytes[2];
 static volatile unsigned busy, published;
 static volatile Rotor rotor[2];
@@ -96,7 +102,9 @@ void encoder_poll(void)
 {
     unsigned now = DWT->CYCCNT;
     if (busy == 1 && now - started < 64000) return;
-    if (busy) {
+    if (busy || !encoder_configured()) {
+        unsigned setting=filter;
+        active_filter=-1;
         I2C1->CR2 = 32;
         DMA1_Channel7->CCR = 0;
         I2C1->CR1 = I2C_CR1_SWRST;
@@ -105,10 +113,11 @@ void encoder_poll(void)
         I2C1->CCR = I2C_CCR_FS | 27; /* PCLK1 / 81 */
         I2C1->TRISE = 10;
         I2C1->CR1 = I2C_CR1_PE;
-        if (!configure(7, 3 | (AS5600_FTH << 2)) || !configure(0x0c, 0)) {
+        if (!configure(7, setting) || !configure(0x0c, 0)) {
             ++errors;
             return;
         }
+        active_filter=setting;
         busy = 0;
     }
     if (I2C1->SR2 & I2C_SR2_BUSY) return;
@@ -165,8 +174,8 @@ void DMA1_Channel7_IRQHandler(void)
         int e = ((int)(raw << 12) - pred + (1<<23)) & 0xffffff;
         e -= 1<<23;
         int de = (int)(((int64_t)e * dt) >> 12);
-        r.angle = (pred + ((de * PLL_P) >> 12)) & 0xffffff;
-        r.rate = __SSAT(r.rate + ((de * PLL_I) >> 12), 19);
+        r.angle = (pred + ((de * pll_p) >> 12)) & 0xffffff;
+        r.rate = __SSAT(r.rate + ((de * pll_i) >> 12), 19);
         if (delta > longest) longest = delta;
         if (jump) ++changed;
     }

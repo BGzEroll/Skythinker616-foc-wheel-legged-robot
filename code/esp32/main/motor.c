@@ -31,7 +31,10 @@ bool submit(const Job *job)
 {
     xSemaphoreTake(lock, portMAX_DELAY);
     bool ok = !view.busy && xQueueSend(jobs, job, 0);
-    if (ok) view.busy = true;
+    if (ok) {
+        if (job->action==EXPERIMENT) prepare_test();
+        view.busy = true;
+    }
     xSemaphoreGive(lock);
     return ok;
 }
@@ -39,7 +42,7 @@ bool submit(const Job *job)
 static int bound(UID uid)
 {
     for (int i = 0; i < SLOT_COUNT; ++i)
-        if (uid_equal(live.binding[i], uid)) return i+1;
+        if (uid_equal(live.setup.binding[i], uid)) return i+1;
     return 0;
 }
 
@@ -82,6 +85,7 @@ static void discover(void)
             can_describe(ids[i], ASSIGN_SLOT, bound(uid), &d->info);
     }
     if (!live.scans) ESP_LOGI("hub","Discovered %d nodes, first %06X",live.count,live.count ? uid_address(live.devices[0].uid) : 0);
+    sync_devices(&live);
     live.scans++;
 }
 
@@ -89,13 +93,13 @@ static bool assign(UID uid, int slot)
 {
     int old = bound(uid);
     Device *d = motor_find(uid);
-    if (slot && (!d || !d->info.app || !uid_equal(live.binding[slot-1], empty))) return false;
+    if (slot && (!d || !d->info.app || !uid_equal(live.setup.binding[slot-1], empty))) return false;
     if (!slot && !old) return false;
     if (d && d->info.app && (!can_describe(uid_address(uid),ASSIGN_SLOT,slot,&d->info) ||
                               d->info.slot != slot)) return false;
-    if (old) live.binding[old-1] = empty;
-    if (slot) live.binding[slot-1] = uid;
-    return config_save(live.binding);
+    if (old) live.synced[old-1]=false;
+    if (slot) live.synced[slot-1]=false;
+    return config_bind(&live.setup,uid,old,slot);
 }
 
 static bool tick(gptimer_handle_t timer, const gptimer_alarm_event_data_t *event, void *task)
@@ -105,33 +109,53 @@ static bool tick(gptimer_handle_t timer, const gptimer_alarm_event_data_t *event
     return wake == pdTRUE;
 }
 
-static void sample(void)
+static gptimer_handle_t timer;
+
+void period_start(void)
 {
-    memset(live.samples,0,sizeof live.samples);
-    live.cycles = live.late = live.overrun = 0;
-    can_flush();
-    gptimer_handle_t timer;
     const gptimer_config_t cfg = {
         .clk_src=GPTIMER_CLK_SRC_DEFAULT,.direction=GPTIMER_COUNT_UP,.resolution_hz=1000000
     };
     const gptimer_event_callbacks_t cb = {.on_alarm=tick};
-    const gptimer_alarm_config_t alarm = {.alarm_count=1000,.flags.auto_reload_on_alarm=true};
+    const gptimer_alarm_config_t alarm = {.alarm_count=2000,.flags.auto_reload_on_alarm=true};
     ESP_ERROR_CHECK(gptimer_new_timer(&cfg,&timer));
     ESP_ERROR_CHECK(gptimer_register_event_callbacks(timer,&cb,xTaskGetCurrentTaskHandle()));
     ESP_ERROR_CHECK(gptimer_set_alarm_action(timer,&alarm));
     ESP_ERROR_CHECK(gptimer_enable(timer));
     ulTaskNotifyTake(pdTRUE,0);
-    int64_t start = esp_timer_get_time();
     ESP_ERROR_CHECK(gptimer_start(timer));
+}
+
+bool period_wait(void)
+{
+    return ulTaskNotifyTake(pdTRUE,portMAX_DELAY)==1;
+}
+
+void period_stop(void)
+{
+    if (!timer) return;
+    gptimer_stop(timer);
+    gptimer_disable(timer);
+    gptimer_del_timer(timer);
+    timer=NULL;
+}
+
+static void sample(void)
+{
+    memset(live.samples,0,sizeof live.samples);
+    live.cycles = live.late = live.overrun = 0;
+    can_flush();
+    int64_t start=esp_timer_get_time();
+    period_start();
     for (int i = 0; i < 1000; i++) {
-        ControlFrame cmd = {.sequence = i};
+        ControlFrame cmd = {.sequence = i,.flags=WHEEL_SPEED};
         if (!can_send(CONTROL_A,&cmd,8) || !can_send(CONTROL_B,&cmd,8)) break;
         live.cycles++;
-        if (ulTaskNotifyTake(pdTRUE,portMAX_DELAY)>1) live.overrun++;
+        if (!period_wait()) live.overrun++;
         Frame f;
         while (can_receive(&f, 0)) {
             unsigned slot = f.id - FEEDBACK_BASE;
-            if (slot >= SLOT_COUNT || f.len != 4) continue;
+            if (slot >= SLOT_COUNT || (f.len!=4 && f.len!=8)) continue;
             if ((f.data[1]>>4) != (i&15)) { live.late++; continue; }
             FeedbackFrame fb;
             memcpy(&fb,f.data,4);
@@ -141,9 +165,7 @@ static void sample(void)
         }
     }
     live.elapsed_us = esp_timer_get_time() - start;
-    gptimer_stop(timer);
-    gptimer_disable(timer);
-    gptimer_del_timer(timer);
+    period_stop();
     ESP_LOGI("can","%u groups, %u late replies, %u timer overruns",live.cycles,live.late,live.overrun);
 }
 
@@ -189,6 +211,14 @@ static void worker(void *arg)
             motor_publish();
             live.message = recover(j.target[0]) ? "已请求停留在引导" : "引导没有应答";
             break;
+        case EXPERIMENT:
+            experiment(&live,&j);
+            break;
+        case APPLY: case READ_BACK: case SAVE: case RESTORE: case IMPORT:
+            live.message = configure(&live,&j) ?
+                (j.action==SAVE || j.action==IMPORT ? "参数已保存" : "参数回读一致") :
+                "参数操作失败，请检查绑定、固件和回读";
+            break;
         case SCAN:
             live.message = "扫描完成";
             break;
@@ -203,6 +233,6 @@ void motor_init(void)
 {
     lock = xSemaphoreCreateMutex();
     jobs = xQueueCreate(1,sizeof(Job));
-    config_load(live.binding);
-    xTaskCreatePinnedToCore(worker, "can", 5120, NULL, 14, NULL, 1);
+    config_load(&live.setup);
+    xTaskCreatePinnedToCore(worker, "can", 8192, NULL, 22, NULL, 1);
 }

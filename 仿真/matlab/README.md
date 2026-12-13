@@ -2,6 +2,10 @@
 
 将 MATLAB 当前文件夹设为 `仿真/matlab`。已在 R2025b 验证。回放已有结果只需 MATLAB，重新求解三维模型还需 Control System Toolbox。
 
+## 主控管理与采集 v1.5.0
+
+用 `hub_params` 读取 ESP32 快照，或用 `[S,m]=hub_study();` 从双轮实测重新辨识并仿真。见[主控调参](主控调参.md)。
+
 ## v1.4.2 轮速精调
 
 运行 `wheel_search(false);`、`wheel_search(true);` 扫描参数，`tune_report`、`bus_bench("fine")` 复算台架数据，`wheel_margin` 核对小信号裕量。用 `[S,T]=vmc_study("fine");` 重做整车仿真，`export_wheel_lqr` 导出当前增益。见[轮速精调](轮速精调.md)。

@@ -65,6 +65,9 @@ bool can_request(unsigned id, unsigned cmd, const void *data, int n,
                can_receive(f, left)) {
             if (f->id != CAN_EXT(response,id)) continue;
             if (response == ACK && (f->len != 4 || f->data[0] != cmd)) continue;
+            if (response == PARAM_REPLY && (f->len!=8 ||
+                (f->data[0]&~PARAM_FAIL)!=((const ParamFrame *)data)->op ||
+                memcmp(f->data+1,(const uint8_t *)data+1,3))) continue;
             return f->len == ((response == ACK || response == UID_HI) ? 4 : 8);
         }
     }

@@ -12,7 +12,7 @@
 <main>
 <div class="intro bar"><div><h1>电机管理</h1><p class="sub" id="summary">正在获取总线状态</p></div>
 <div class="actions"><span id="message" class="sub"></span><button id="scan">重新扫描</button></div></div>
-<nav><button class="active">设备与升级</button><button>位置绑定</button><button>通信测试</button></nav>
+<nav><button class="active">设备与升级</button><button>位置绑定</button><button>通信测试</button><button id="settings">电机参数</button><button>架空实验</button></nav>
 <section>
 <div class="panel"><div class="bar"><h2>在线设备</h2><div class="actions">
 <button id="all">全选</button><button id="older">选择旧版本</button></div></div>
@@ -28,9 +28,33 @@
 <div class="panel"><h2>引导恢复</h2><p class="sub">应用无响应时，填写完整 UID，点击后在 9 秒内重启该驱动板。进入引导后可重新上传完整固件。</p>
 <div class="actions" style="margin-top:14px"><input style="width:min(100%,280px);height:40px;padding:10px;border:1px solid #ccd7de;border-radius:8px" id="uid" placeholder="24 位十六进制 UID" maxlength="24"><button id="recover">进入引导</button></div></div>
 </section>
-<section hidden><div class="panel"><div class="bar"><h2>1 kHz 通信测试</h2><button class="primary" id="sample">测试 1 秒</button></div>
-<p class="sub">发送 1,000 组零电压指令，保持驱动关闭。已绑定的应用设备按槽位返回角度和速度。</p>
+<section hidden><div class="panel"><div class="bar"><h2>500 Hz 通信测试</h2><button class="primary" id="sample">测试 2 秒</button></div>
+<p class="sub">发送 1,000 组零指令，保持驱动关闭。已绑定的应用设备按槽位返回角度和速度。</p>
 <p id="timing" style="margin-top:15px"></p><div class="grid" id="feedback"></div></div></section>
+<section hidden>
+<div class="panel">
+<div class="bar"><div class="actions"><h2>电机参数</h2><select id="position" aria-label="选择位置"></select></div>
+<div class="actions"><button id="read">从板读取</button><button id="restore">恢复已保存值</button></div></div>
+<p id="sync" class="sub"></p>
+<form id="editor">
+<div id="fields"></div>
+<div class="bar"><p class="sub">只在停机时应用。保存会把已回读的整组值写入 ESP32。</p>
+<div class="actions"><button type="submit" id="apply">临时应用</button><button type="button" class="primary" id="save">保存到 ESP32</button></div></div>
+</form></div>
+<div class="panel bar"><div><h2>整车配置</h2><p class="sub">备份包含六个位置的 UID、已保存值与运行快照。导入仅使用已保存值，会覆盖临时值。</p></div>
+<div class="actions"><button id="export">导出 JSON</button><button id="import">导入并保存</button><input type="file" hidden id="backup" accept=".json"></div></div>
+</section>
+<section hidden><div class="panel">
+<div class="bar"><h2>单轮架空实验</h2><span class="badge">500 Hz · 7 秒</span></div>
+<p class="sub">确保车轮离地、线束避开轮胎。请保持页面在前台，心跳中断超过 750 ms 会停机。下次实验会覆盖上次数据。</p>
+<div class="actions testbar"><select id="wheel" aria-label="车轮"><option value="3">左轮</option><option value="6">右轮</option></select>
+<select id="mode" aria-label="实验曲线"><option value="sweep">阶跃与扫频</option><option value="cruise">正反向巡航</option><option value="bus">12 V 分级与脉冲</option></select>
+<button class="primary" id="run">启动实验</button><button id="stop">立即停机</button></div>
+<progress id="progress" max="3500" value="0"></progress>
+<div class="bar"><p id="testState"></p><div class="actions">
+<a href="/api/experiment/data" id="csv" hidden>轮速 CSV</a>
+<a href="/api/experiment/dma" id="dma" hidden>编码器 CSV</a></div></div>
+</div></section>
 </main><div id="toast" hidden></div>
 <script src="/app.js"></script>
 </html>

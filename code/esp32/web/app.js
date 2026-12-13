@@ -39,6 +39,7 @@ function upgradeResult(r){
 function render(){
   const {devices,slots,results,cycles,us,busy,message}=state
   const blocked=!online||pending||busy
+  renderControls(blocked)
   $('link').textContent=online?'已连接':'未连接'
   $('link').classList.toggle('warn',!online)
   $('summary').textContent=`${devices.length} 台在线  ·  ${slots.filter(s=>occupied(s.uid)).length} / 6 已绑定  ·  CAN 1 Mbit/s`
@@ -74,12 +75,12 @@ function render(){
     <small>${s.count?`${(s.angle*360/4096).toFixed(2)}° · ${(s.speed/100).toFixed(2)} rad/s`:'—'}</small></div>`).join(''))
   html('results',results.map(upgradeResult).join(''))
 }
-async function post(path,body){
+async function post(path,body,headers){
   pending=true;render()
   try{
-    const r=await fetch('/api/'+path,{method:'POST',body})
+    const r=await fetch('/api/'+path,{method:'POST',body,headers})
     if(!r.ok)throw Error(await r.text())
-    state.busy=1
+    state.busy=1;return true
   }catch(e){notice(e.message)}
   finally{pending=false;render()}
 }
@@ -151,7 +152,11 @@ $('update').onclick=()=>{
     post(`update?uid=${[...selected].join(',')}&crc=${firmware.crc}`,firmware.data)
 }
 let ws, last=0, polling=false
-function update(s){last=Date.now();state=s;online=true;render()}
+function update(s){
+  const done=state.busy&&!s.busy
+  last=Date.now();state=s;online=true;render()
+  if(done && $('settings').classList.contains('active'))loadParams()
+}
 function connect(){
   ws=new WebSocket('ws://'+location.host+'/ws')
   ws.onmessage=e=>update(JSON.parse(e.data))
@@ -166,5 +171,85 @@ async function refresh(){
     finally{polling=false}
   }
   setTimeout(refresh,state.busy?180:750)
+}
+
+const groups={
+  '电机与电角度':{poles:'极对数',direction:'电角方向 · 0 未标定',electrical_zero:'电角零偏 · 65536 / 圈',phase_mohm:'相电阻 · mΩ',phase_uh:'相电感 · μH'},
+  '编码器':{pll:'PLL · rad/s',lead_us:'相位提前 · μs',sf:'AS5600 SF',fth:'AS5600 FTH'},
+  '轮速 PI':{kp:'Kp',ki:'Ki',delta_milli:'单拍积分增量 · 0.001 计数',integral_limit:'积分上限 · 计数',pwm_limit:'调制上限 · 计数',speed_centi:'指令上限 · 0.01 rad/s'},
+  '安装参数':{mechanical_dir:'机械方向 · 0 未标定',mechanical_zero:'机械零点 · 4096 / 圈'}
+}
+let model, heartbeatTimer
+$('position').innerHTML=names.map((name,i)=>`<option value="${i+1}">S${i+1} · ${name}</option>`).join('')
+$('position').value='3'
+const slot=()=>$('position').value
+const uidMatches=()=>model&&model.slot==slot()&&model.uid===state.slots[model.slot-1]?.uid
+function renderControls(blocked){
+  const ready=uidMatches()&&model.synced
+  for(const id of ['read','restore','apply','save'])$(id).disabled=blocked||!ready
+  if(ready){
+    const dirty=Object.entries(model.active).some(([k,v])=>$('p_'+k)&&$('p_'+k).value!==String(v))
+    $('save').disabled=blocked||dirty||JSON.stringify(model.active)===JSON.stringify(model.saved)
+    $('apply').disabled=blocked||!dirty
+  }
+  $('run').disabled=$('import').disabled=blocked
+  const t=state.test
+  if(!t)return
+  $('progress').value=t.rows
+  $('testState').textContent=t.slot?`${names[t.slot-1]} · ${['扫频','巡航','分级'][t.profile]} · ${t.rows} / 3500 · ${t.stopped?'驱动已关闭':state.busy?'采集中':'未确认关闭'}`:'暂无实验记录'
+  $('csv').hidden=blocked||!t.rows
+  $('dma').hidden=blocked||!t.dma
+  if(!state.busy)clearInterval(heartbeatTimer)
+}
+async function loadParams(){
+  const id=slot()
+  model=null;render()
+  try{
+    const {slots:[m],limits,lqr}=await (await fetch('/api/params?slot='+id)).json()
+    if(id!==slot())return
+    const wheel=id%3===0
+    $('sync').textContent=!occupied(m.uid)?'位置未绑定，请先在设备页确认实物。':
+      m.uid+' · '+(!m.synced?'未同步，请检查固件和连接':!wheel?'已回读 · 关节禁驱动':
+      '已回读 · '+(m.lqrMatch?'匹配':'偏离')+' LQR 基线 '+lqr)
+    $('fields').innerHTML=Object.entries(groups).filter(([title])=>wheel||title!=='轮速 PI').map(([title,group])=>
+      `<fieldset ${disabled(!m.synced)}><legend>${title}</legend><div class="grid">`+
+      Object.entries(group).map(([k,label])=>{
+        const a=m.active?.[k], b=m.saved[k], [min,max]=limits[k]
+        return `<label>${label}<input required type="number" id="p_${k}" min="${min}" max="${max}" value="${a??b}">
+        <small class="${m.synced&&a!==b?'changed':''}">运行 ${a??'—'}　已保存 ${b}</small></label>`
+      }).join('')+'</div></fieldset>').join('')
+    model=m;render()
+  }catch(e){notice('参数读取失败')}
+}
+$('settings').addEventListener('click',loadParams)
+$('position').onchange=loadParams
+$('editor').oninput=()=>renderControls(!online||pending||state.busy)
+$('editor').onsubmit=e=>{
+  e.preventDefault()
+  const change={}
+  for(const [k,v] of Object.entries(model.active)){
+    const input=$('p_'+k)
+    if(input&&input.valueAsNumber!==v)change[k]=input.valueAsNumber
+  }
+  post('params/apply?slot='+slot(),JSON.stringify(change))
+}
+for(const action of ['read','restore','save'])$(action).onclick=()=>post('params/'+action+'?slot='+slot())
+$('export').onclick=()=>{
+  const a=document.createElement('a')
+  a.href='/api/params';a.download='motors.json';a.click()
+}
+$('import').onclick=()=>$('backup').click()
+$('backup').onchange=async e=>{
+  const f=e.target.files[0]
+  e.target.value=''
+  if(f&&confirm('按文件中的 UID 恢复整车已保存参数？'))post('params/import',await f.text())
+}
+const signal=path=>fetch('/api/'+path,{method:'POST'}).catch(()=>{})
+$('stop').onclick=()=>signal('stop')
+$('run').onclick=async()=>{
+  const id=$('wheel').value
+  if(!confirm(`即将转动${names[id-1]}进行${$('mode').selectedOptions[0].text}实验。已悬空且线束已避开轮胎？`))return
+  if(await post('experiment?slot='+id+'&mode='+$('mode').value,null,{'X-Bench':'lifted'}))
+    heartbeatTimer=setInterval(()=>signal('experiment/heartbeat'),150)
 }
 connect();refresh()

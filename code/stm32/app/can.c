@@ -5,6 +5,39 @@
 #include "boot_interface.h"
 
 static unsigned address, slot;
+static Params staged, active;
+static unsigned written, configured;
+static uint32_t checksum;
+
+static void parameters(uint32_t low, uint32_t high)
+{
+    union { uint32_t w[2]; ParamFrame f; } packet = {{low,high}};
+    ParamFrame *f=&packet.f;
+    bool ok=false;
+    if (slot && f->op==PARAM_WRITE && !motor_busy() && param_valid(f->key,f->value)) {
+        staged.v[f->key]=f->value;
+        written |= 1u<<f->key;
+        ok=true;
+    } else if (slot && f->op==PARAM_APPLY && !motor_busy() && f->key==PARAM_SCHEMA) {
+        if (written==(1u<<PARAM_COUNT)-1 && can_crc32(&staged,sizeof staged)==high) {
+            for(unsigned i=0;i<PARAM_COUNT;i++) active.v[i]=staged.v[i];
+            motor_config(slot,&active);
+            configured=1;
+            checksum=high;
+            written=0;
+        }
+        ok=configured && !written && checksum==high;
+    } else if (configured && f->op==PARAM_READ && f->key<PARAM_COUNT) {
+        f->value=active.v[f->key];
+        ok=true;
+    } else if (configured && f->op==PARAM_CRC && encoder_configured()) {
+        packet.w[1]=checksum;
+        ok=true;
+    }
+    if (!ok) f->op |= PARAM_FAIL;
+    reply(address,PARAM_REPLY,packet.w[0],packet.w[1],8);
+}
+
 static uint32_t control_a;
 static unsigned seq_a = 256;  /* 0..255 是有效序号。 */
 
@@ -39,7 +72,8 @@ static void management(unsigned cmd, unsigned len, uint8_t value)
         return;
     case ASSIGN_SLOT:
         if (len != 1 || value > SLOT_COUNT) return;
-        motor_stop();
+        motor_config(0,0);
+        written=configured=0;
         slot = value;
         seq_a = 256;
         break;
@@ -54,7 +88,7 @@ static void management(unsigned cmd, unsigned len, uint8_t value)
     /* v2 的向量表保留字为零，v3 起从实际引导镜像读取版本。 */
     unsigned boot = IAP_VERSION_WORD;
     if (!boot) boot = 2;
-    reply(address, INFO, 1 | (slot << 8) | (boot << 16), APP_VERSION, 8);
+    reply(address, INFO, 1 | (slot << 8) | (boot << 16), APP_VERSION | ((PARAM_SCHEMA | (configured && encoder_configured() ? PARAM_READY : 0u)) << 16), 8);
 }
 
 void USB_LP_CAN1_RX0_IRQHandler(void)
@@ -67,7 +101,8 @@ void USB_LP_CAN1_RX0_IRQHandler(void)
     uint8_t seq = control >> 16;
     CAN1->RF0R = CAN_RF0R_RFOM0;
     if (id & CAN_RI0R_IDE) {
-        if ((id >> 27) == WHEEL_QUERY && len == 2) {
+        if ((id >> 27) == PARAM_REQ && len == 8) parameters(value,control);
+        else if ((id >> 27) == WHEEL_QUERY && len == 2) {
             uint32_t words[2] = {0};
             motor_query(value & 65535, words);
             reply(address, WHEEL_DATA, words[0], words[1], 8);

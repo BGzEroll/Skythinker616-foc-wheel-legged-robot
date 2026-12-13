@@ -1,4 +1,4 @@
-function [m,trace]=fit_fast(dataset)
+function [m,trace]=fit_fast(dataset,captures)
 % v1.2.0 重新用阶跃辨识，以扫频段和单独巡航数据验证。
 if nargin==0,dataset="fast";end
 p=spatial_params;
@@ -13,17 +13,30 @@ if dataset=="bus" || dataset=="fine"
 else
     split=1500;
 end
-P=pll_transition(m.pll,m.h);
+if nargin==2
+    % capture.py 的左右轮分级试验，要求两次采集时的运行参数一致。
+    assert(dataset=="fine" && numel(captures)==2)
+    m=hub_params(fullfile(captures(1),"motors.json"),"active",m);
+    other=hub_params(fullfile(captures(2),"motors.json"),"active",m);
+    assert(isequal(m.hardware,other.hardware),'两份记录的轮板参数不一致')
+end
 for i=1:2
-    d=readmatrix(fullfile(folder,dataset+names(i)+".csv"));
+    if nargin==2
+        result=jsondecode(fileread(fullfile(captures(i),"status.json")));
+        assert(result.test.stopped && result.test.profile==2 && result.test.slot==3*i)
+        d=readmatrix(fullfile(captures(i),"wheel.csv"));
+    else
+        d=readmatrix(fullfile(folder,dataset+names(i)+".csv"));
+    end
     % 第一帧对齐 FreeRTOS 时钟，后续才是固定周期。
     assert(size(d,1)==3500 && all(abs(diff(d(2:end,1))-2000)<50) && all(d(2:end,7)==129))
     ref=d(:,2)/100; feedback=d(:,4)/100;
     train=1:split; check=split+1:3500;
     singleWheel=m;
-    if dataset=="fine"
-        singleWheel.kp=m.kp(i); singleWheel.ki=m.ki(i);
+    for field=["kp" "ki" "pll" "maxDelta" "maxI" "maxU" "maxRef" "electrical"]
+        if ~isscalar(m.(field)),singleWheel.(field)=m.(field)(i);end
     end
+    P=pll_transition(singleWheel.pll,m.h);
     loss=@(par) mean((simulate(singleWheel,P,par,ref(train))-feedback(train)).^2);
     if dataset=="fine"
         % 闭环静差很小，直接用正转稳态输出辨识速度项与摩擦，再拟合动态增益。

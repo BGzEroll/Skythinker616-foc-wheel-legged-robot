@@ -3,18 +3,9 @@
 #include "motor.h"
 #include "foc.h"
 
-/* 当前两块轮板双向扫电角标定。机械正方向取各自 AS5600 递增方向。 */
-static const struct {
-    uint32_t uid[3];
-    int direction, zero;
-    int kp, ki;
-} wheel[] = {
-    {{0x05d9ff39,0x39375746,0x43065522}, -1, 43846, 38, 1200},
-    {{0x05d9ff33,0x38305450,0x43235770},  1, 49791, 44, 1000}
-};
-
-static unsigned wheel_slot, blink_ms;
-static int direction, zero, kp, ki_q16;
+static unsigned drive_slot, blink_ms;
+static int direction, zero, kp, ki_q16, delta_max, i_max, u_max, v_max, phase_scale;
+static unsigned lead_cycles;
 static volatile int target;
 static volatile unsigned timeout, fault, armed_trace;
 static int integral, duty;
@@ -38,18 +29,6 @@ void motor_init(void)
     DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
     encoder_init();
     GPIOB->CRH = (GPIOB->CRH & 0x0fffffff) | 0x20000000;
-    const volatile uint32_t *uid = (const volatile uint32_t *)UID_BASE;
-    for (unsigned i = 0; i < 2; i++) {
-        const uint32_t *id = wheel[i].uid;
-        if (uid[0] == id[0] && uid[1] == id[1] && uid[2] == id[2]) {
-            wheel_slot = 3 + i * 3;
-            direction = wheel[i].direction;
-            zero = wheel[i].zero;
-            kp = wheel[i].kp;
-            ki_q16 = (wheel[i].ki * 65536 + 500) / 1000; /* Ki × 1 ms */
-        }
-    }
-
     /* CH4 下降计数比较，距三相预装载在零点锁存还有 1280 个时钟。 */
     RCC->APB1ENR |= RCC_APB1ENR_TIM2EN;
     TIM2->ARR = PWM_TOP;
@@ -64,16 +43,35 @@ void motor_init(void)
     NVIC_SetPriority(TIM2_IRQn, 0);
     NVIC_EnableIRQ(TIM2_IRQn);
     TIM2->CR1 = TIM_CR1_ARPE | TIM_CR1_CMS_0 | TIM_CR1_CEN;
-    if (wheel_slot) GPIOA->CRL = (GPIOA->CRL & ~0xfffu) | 0xaaa;
+}
+
+int motor_busy(void) { return timeout != 0; }
+
+/* CAN 只在停机时切换整组参数。方向 0 表示未标定，关节只测角。 */
+void motor_config(unsigned slot, const Params *p)
+{
+    motor_stop();
+    drive_slot=0;
+    if (!p) return;
+    const int32_t *v=p->v;
+    encoder_configure(v[P_PLL],v[P_SF],v[P_FTH]);
+    if (!wheel_slot(slot) || !v[P_DIR]) return;
+    direction=v[P_DIR]; zero=v[P_ZERO]; phase_scale=v[P_POLES]*16;
+    kp=v[P_KP]; ki_q16=(v[P_KI]*65536+500)/1000;
+    delta_max=(v[P_DELTA]*65536+500)/1000;
+    i_max=v[P_IMAX]*65536; u_max=v[P_UMAX]*65536;
+    v_max=v[P_VMAX]; lead_cycles=v[P_LEAD]*64;
+    drive_slot=slot;
+    GPIOA->CRL = (GPIOA->CRL & ~0xfffu) | 0xaaa;
 }
 
 void motor_identify(void) { blink_ms = 3000; }
 
 void motor_command(unsigned slot, int ref, unsigned flags)
 {
-    if (!wheel_slot) return;
-    if (slot != wheel_slot || flags != (CONTROL_ENABLE | WHEEL_SPEED) ||
-        ref < -4000 || ref > 4000) {
+    if (!drive_slot || !encoder_configured()) return;
+    if (slot != drive_slot || flags != (CONTROL_ENABLE | WHEEL_SPEED) ||
+        ref < -v_max || ref > v_max) {
         motor_stop();
         if (!(flags & CONTROL_ENABLE)) fault = 0;
         return;
@@ -90,16 +88,16 @@ void motor_command(unsigned slot, int ref, unsigned flags)
 static int velocity_pi(int speed)
 {
     int error = target - speed;
-    /* 小误差快速消除静差，大阶跃每毫秒最多积累一个调制计数。 */
+    /* 小误差快速消除静差，大阶跃限制单拍积分增量。 */
     int delta = (int)(((int64_t)error * ki_q16) >> 16);
-    if (delta > 65536) delta = 65536;
-    if (delta < -65536) delta = -65536;
+    if (delta > delta_max) delta = delta_max;
+    if (delta < -delta_max) delta = -delta_max;
     int candidate = integral + delta;
-    if (candidate > MOD_LIMIT*65536) candidate = MOD_LIMIT*65536;
-    if (candidate < -MOD_LIMIT*65536) candidate = -MOD_LIMIT*65536;
+    if (candidate > i_max) candidate = i_max;
+    if (candidate < -i_max) candidate = -i_max;
     int u = kp*error + candidate;
-    if (u > MOD_LIMIT*65536) return MOD_LIMIT*256;
-    if (u < -MOD_LIMIT*65536) return -MOD_LIMIT*256;
+    if (u > u_max) return u_max >> 8;
+    if (u < -u_max) return -(u_max >> 8);
     integral = candidate;
     return u >> 8;
 }
@@ -132,14 +130,14 @@ void TIM2_IRQHandler(void)
             ++pi_count;
             if (duty > peak_pos) peak_pos = duty;
             if (duty < peak_neg) peak_neg = duty;
-            if (duty == MOD_LIMIT*256 || duty == -MOD_LIMIT*256) ++saturated;
+            if (duty == (u_max >> 8) || duty == -(u_max >> 8)) ++saturated;
         }
     }
 
-    /* 估算采样、传输和下个 PWM 中点合计提前 0.20 ms，另加样本年龄。 */
-    int horizon = ok ? (int)((age + 12800)*64/1000) : 0;
+    /* 估算采样、传输和下个 PWM 中点合计提前量，另加样本年龄。 */
+    int horizon = ok ? (int)((age + lead_cycles)*64/1000) : 0;
     int angle = r.angle + ((r.rate*horizon) >> 12);
-    unsigned phase = direction * (((angle * 112) >> 12) + 16384) - zero;
+    unsigned phase = direction * ((((int64_t)angle * phase_scale) >> 12) + 16384) - zero;
     modulate(phase, duty);
     if (enabled) GPIOA->BSRR = GPIO_BSRR_BS3;
     unsigned elapsed = DWT->CYCCNT - start;

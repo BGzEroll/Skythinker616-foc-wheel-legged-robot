@@ -3,6 +3,9 @@
 #include <string.h>
 #include "esp_http_server.h"
 #include "hub.h"
+#include "cJSON.h"
+
+static Status s;
 
 extern const char index_html[] asm("_binary_index_html_start");
 extern const char style_css[] asm("_binary_style_css_start");
@@ -28,7 +31,6 @@ static esp_err_t page(httpd_req_t *r)
 static esp_err_t status(httpd_req_t *r)
 {
     static char json[4096];
-    Status s;
     snapshot(&s);
     char *p = json;
     p += sprintf(p,"{\"busy\":%d,\"message\":\"%s\",\"scans\":%u,\"devices\":[",
@@ -45,7 +47,7 @@ static esp_err_t status(httpd_req_t *r)
     p += sprintf(p,"\"cycles\":%u,\"us\":%u,\"slots\":[",s.cycles,s.elapsed_us);
     for (int i=0;i<SLOT_COUNT;i++)
         p += sprintf(p,"%s{\"uid\":\"" UID_FMT "\",\"count\":%u,\"angle\":%d,\"speed\":%d}",
-                     i ? "," : "",WORDS(s.binding[i]),s.samples[i],s.angle[i],s.speed[i]);
+                     i ? "," : "",WORDS(s.setup.binding[i]),s.samples[i],s.angle[i],s.speed[i]);
     p += sprintf(p,"],\"results\":[");
     for (int i=0;i<s.results;i++) {
         Result *v = &s.result[i];
@@ -54,7 +56,15 @@ static esp_err_t status(httpd_req_t *r)
                      i ? "," : "",WORDS(v->uid),v->phase,v->progress,
                      v->error,v->offset,v->received);
     }
-    p += sprintf(p,"]}");
+    p += sprintf(p,"],\"test\":{\"slot\":%d,\"profile\":%d,\"rows\":%d,\"dma\":%d,\"stopped\":%d,\"stats\":[",
+                 s.test_slot,s.profile,s.rows,s.dma_rows,s.stopped);
+    for (int j=0;j<2;j++) {
+        p += sprintf(p,"%s[",j?",":"");
+        for (int k=0;k<9;k++)
+            p += sprintf(p,"%s[%lu,%lu]",k?",":"",s.stats[j][k][0],s.stats[j][k][1]);
+        *p++=']';
+    }
+    p += sprintf(p,"]}}");
     if (r->user_ctx) {
         httpd_ws_frame_t frame = {.type=HTTPD_WS_TYPE_TEXT,.payload=(uint8_t*)json,.len=p-json};
         return httpd_ws_send_frame(r,&frame);
@@ -91,12 +101,176 @@ static bool targets(Job *j, const char *query)
     }
 }
 
+#define NAME(id,name,lo,hi) [P_##id]=#name,
+static const char *fields[]={PARAM_FIELDS(NAME)};
+#undef NAME
+
+static cJSON *values(const Params *p)
+{
+    cJSON *obj=cJSON_CreateObject();
+    for (int k=0;k<PARAM_COUNT;k++) cJSON_AddNumberToObject(obj,fields[k],p->v[k]);
+    return obj;
+}
+
+static int slot_number(httpd_req_t *r)
+{
+    char query[80], num[2];
+    if (!httpd_req_get_url_query_len(r)) return 0;
+    if (httpd_req_get_url_query_str(r,query,sizeof query)!=ESP_OK ||
+        httpd_query_key_value(query,"slot",num,sizeof num)!=ESP_OK ||
+        num[0]<'1' || num[0]>'6') return -1;
+    return num[0]-'0';
+}
+
+static esp_err_t params(httpd_req_t *r)
+{
+    int slot=slot_number(r);
+    if (slot<0) return httpd_resp_send_err(r,HTTPD_400_BAD_REQUEST,"slot");
+    snapshot(&s);
+    cJSON *root=cJSON_CreateObject();
+    cJSON_AddNumberToObject(root,"schema",PARAM_SCHEMA);
+    cJSON_AddStringToObject(root,"lqr","v1.4.2");
+    cJSON *list=cJSON_AddArrayToObject(root,"slots");
+    for (int i=0;i<SLOT_COUNT;i++) {
+        if (slot && i+1!=slot) continue;
+        cJSON *item=cJSON_CreateObject();
+        cJSON_AddItemToArray(list,item);
+        UID uid=s.setup.binding[i];
+        char u[25];
+        sprintf(u,UID_FMT,WORDS(uid));
+        cJSON_AddNumberToObject(item,"slot",i+1);
+        cJSON_AddStringToObject(item,"uid",u);
+        cJSON_AddBoolToObject(item,"synced",s.synced[i]);
+        cJSON_AddBoolToObject(item,"lqrMatch",s.synced[i] && matches_lqr(i+1,uid,&s.active[i]));
+        cJSON_AddItemToObject(item,"saved",values(&s.setup.saved[i]));
+        cJSON_AddItemToObject(item,"active",s.synced[i]?values(&s.active[i]):cJSON_CreateNull());
+    }
+    cJSON *limits=cJSON_AddObjectToObject(root,"limits");
+#define LIMIT(id,name,lo,hi) cJSON_AddItemToObject(limits,#name,cJSON_CreateIntArray((int[]){lo,hi},2));
+    PARAM_FIELDS(LIMIT)
+#undef LIMIT
+    char *data=cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    if (!data) return httpd_resp_send_500(r);
+    httpd_resp_set_type(r,"application/json");
+    httpd_resp_set_hdr(r,"Cache-Control","no-store");
+    esp_err_t result=httpd_resp_sendstr(r,data);
+    free(data);
+    return result;
+}
+
+static bool decode(const cJSON *obj, Params *p, bool complete)
+{
+    if (!cJSON_IsObject(obj)) return false;
+    unsigned seen=0;
+    cJSON *v;
+    cJSON_ArrayForEach(v,obj) {
+        int k=0;
+        while (k<PARAM_COUNT && strcmp(fields[k],v->string)) k++;
+        if (!cJSON_IsNumber(v) || v->valuedouble!=v->valueint ||
+            !param_valid(k,v->valueint) || (seen&(1u<<k))) return false;
+        seen |= 1u<<k;
+        p->v[k]=v->valueint;
+    }
+    return complete ? seen==(1u<<PARAM_COUNT)-1 : seen!=0;
+}
+
+#define FIELD(obj,name) cJSON_GetObjectItemCaseSensitive(obj,#name)
+static bool parse_setup(cJSON *root, Setup *setup)
+{
+    cJSON *list=FIELD(root,slots);
+    if (cJSON_GetNumberValue(FIELD(root,schema))!=PARAM_SCHEMA ||
+        !cJSON_IsArray(list) || cJSON_GetArraySize(list)!=SLOT_COUNT) return false;
+    for (int i=0;i<SLOT_COUNT;i++) {
+        cJSON *item=cJSON_GetArrayItem(list,i);
+        const char *u=cJSON_GetStringValue(FIELD(item,uid));
+        UID *uid=&setup->binding[i];
+        if (cJSON_GetNumberValue(FIELD(item,slot))!=i+1 || !u || strlen(u)!=24 ||
+            strspn(u,"0123456789abcdefABCDEF")!=24 ||
+            sscanf(u,"%8lx%8lx%8lx",&uid->word[0],&uid->word[1],&uid->word[2])!=3 ||
+            !decode(FIELD(item,saved),&setup->saved[i],true)) return false;
+        if (uid_equal(*uid,(UID){0})) continue;
+        for (int k=0;k<i;k++)
+            if (uid_equal(*uid,setup->binding[k])) return false;
+    }
+    return true;
+}
+
+static bool config_job(httpd_req_t *r, Job *j)
+{
+    snapshot(&s);
+    if (j->action!=IMPORT) {
+        j->slot=slot_number(r);
+        if (j->slot<=0) return false;
+        int i=j->slot-1;
+        j->target[0]=s.setup.binding[i];
+        if (!s.synced[i] && j->action!=RESTORE && j->action!=READ_BACK) return false;
+        if (j->action==EXPERIMENT) {
+            char query[80], mode[16], header[12];
+            if (!wheel_slot(j->slot) || !s.active[i].v[P_DIR] ||
+                httpd_req_get_hdr_value_str(r,"X-Bench",header,sizeof header)!=ESP_OK ||
+                strcmp(header,"lifted") || httpd_req_get_url_query_str(r,query,sizeof query)!=ESP_OK ||
+                httpd_query_key_value(query,"mode",mode,sizeof mode)!=ESP_OK) return false;
+            j->profile=!strcmp(mode,"cruise") ? 1 : !strcmp(mode,"bus") ? 2 : 0;
+            return j->profile || !strcmp(mode,"sweep");
+        }
+        if (j->action!=APPLY) return true;
+        j->setup.saved[i]=s.active[i];
+    }
+    if (!r->content_len || r->content_len>12000) return false;
+    char *buf=malloc(r->content_len+1);
+    if (!buf) return false;
+    for (unsigned n=0;n<r->content_len;) {
+        int got=httpd_req_recv(r,buf+n,r->content_len-n);
+        if (got<=0) { free(buf); return false; }
+        n+=got;
+    }
+    buf[r->content_len]=0;
+    cJSON *root=cJSON_ParseWithOpts(buf,NULL,true);
+    free(buf);
+    bool ok=j->action==IMPORT ? parse_setup(root,&j->setup) :
+        decode(root,&j->setup.saved[j->slot-1],false);
+    cJSON_Delete(root);
+    return ok;
+}
+
+static esp_err_t signal_test(httpd_req_t *r)
+{
+    if (r->user_ctx) stop_test();
+    else heartbeat();
+    return httpd_resp_sendstr(r,"OK");
+}
+
+static esp_err_t download(httpd_req_t *r)
+{
+    snapshot(&s);
+    bool dma=r->user_ctx;
+    int n=dma ? s.dma_rows : s.rows;
+    if (s.busy || !n) return httpd_resp_send_err(r,HTTPD_400_BAD_REQUEST,"暂无停机记录");
+    httpd_resp_set_type(r,"text/csv");
+    httpd_resp_set_hdr(r,"Cache-Control","no-store");
+    httpd_resp_set_hdr(r,"Content-Disposition",dma ? "attachment; filename=dma.csv" : "attachment; filename=wheel.csv");
+    char buf[1400];
+    int used=sprintf(buf,"%s",dma ? "dt_cycles,angle,rate_q11,mechanical_u16\n" :
+        "us,ref_centi,angle,speed_centi,integral_centi,duty,status,reply_us\n");
+    for (int i=0;i<n;i++) {
+        used+=format_row(i,dma,buf+used);
+        if (used>1300 || i==n-1) {
+            if (httpd_resp_send_chunk(r,buf,used)!=ESP_OK) return ESP_FAIL;
+            used=0;
+        }
+    }
+    return httpd_resp_send_chunk(r,NULL,0);
+}
+
 static esp_err_t command(httpd_req_t *r)
 {
     Job j = {.action=(Action)(uintptr_t)r->user_ctx};
     char query[192], arg[10];
     httpd_resp_set_type(r,"text/plain; charset=utf-8");
-    if (j.action!=SCAN && j.action!=SAMPLE &&
+    if (j.action>=APPLY) {
+        if (!config_job(r,&j)) goto bad;
+    } else if (j.action!=SCAN && j.action!=SAMPLE &&
         (httpd_req_get_url_query_str(r,query,sizeof query)!=ESP_OK || !targets(&j,query))) goto bad;
     if (j.action==BIND) {
         if (httpd_query_key_value(query,"slot",arg,sizeof arg)!=ESP_OK ||
@@ -128,19 +302,20 @@ static esp_err_t command(httpd_req_t *r)
 bad:
     free(j.image);
     httpd_resp_set_status(r,"400 Bad Request");
-    return httpd_resp_sendstr(r,"目标、固件格式或 CRC32 有误");
+    return httpd_resp_sendstr(r,"目标、参数、实验确认或固件有误");
 }
 
 void web_init(void)
 {
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.stack_size = 8192;
+    cfg.core_id = 0;
     cfg.lru_purge_enable = true;
     httpd_handle_t server;
     static Asset html = {"text/html; charset=utf-8", index_html};
     static Asset css = {"text/css; charset=utf-8", style_css};
     static Asset js = {"text/javascript; charset=utf-8", app_js};
-    const httpd_uri_t routes[] = {
+    static const httpd_uri_t routes[] = {
         {.uri="/",.method=HTTP_GET,.handler=page,.user_ctx=&html},
         {.uri="/style.css",.method=HTTP_GET,.handler=page,.user_ctx=&css},
         {.uri="/app.js",.method=HTTP_GET,.handler=page,.user_ctx=&js},
@@ -148,7 +323,14 @@ void web_init(void)
         {.uri="/ws",.method=HTTP_GET,.handler=websocket,.is_websocket=true,.user_ctx=(void*)1},
 #define POST(path,act) {.uri="/api/" path,.method=HTTP_POST,.handler=command,.user_ctx=(void*)act}
         POST("scan",SCAN), POST("blink",BLINK), POST("bind",BIND),
-        POST("update",UPDATE), POST("recover",RECOVER), POST("sample",SAMPLE)
+        POST("update",UPDATE), POST("recover",RECOVER), POST("sample",SAMPLE),
+        {.uri="/api/params",.method=HTTP_GET,.handler=params},
+        POST("params/apply",APPLY), POST("params/save",SAVE), POST("params/read",READ_BACK),
+        POST("params/restore",RESTORE), POST("params/import",IMPORT), POST("experiment",EXPERIMENT),
+        {.uri="/api/stop",.method=HTTP_POST,.handler=signal_test,.user_ctx=(void*)1},
+        {.uri="/api/experiment/heartbeat",.method=HTTP_POST,.handler=signal_test},
+        {.uri="/api/experiment/data",.method=HTTP_GET,.handler=download},
+        {.uri="/api/experiment/dma",.method=HTTP_GET,.handler=download,.user_ctx=(void*)1}
     };
     cfg.max_uri_handlers = sizeof routes / sizeof routes[0];
     ESP_ERROR_CHECK(httpd_start(&server,&cfg));

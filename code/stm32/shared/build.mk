@@ -11,7 +11,7 @@ CFLAGS += -std=c11 -Os -g -Wall -Wextra -Werror -flto -ffreestanding -ffunction-
 .PHONY: all
 all: $(BUILD_DIR)/$(IMAGE).bin
 
-$(BUILD_DIR)/$(IMAGE).elf: startup.S $(SOURCES) $(wildcard *.h ../shared/*.h) ../../common/can_protocol.h $(SCRIPT) Makefile ../shared/build.mk
+$(BUILD_DIR)/$(IMAGE).elf: startup.S $(SOURCES) $(wildcard *.h ../shared/*.h) $(wildcard ../../common/*.h) $(SCRIPT) Makefile ../shared/build.mk
 	mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) $(CPU_FLAGS) $(CFLAGS) -nostdlib -Wl,--gc-sections,-z,noexecstack,-Map,$(@:.elf=.map) -T $(SCRIPT) startup.S $(SOURCES) -o $@
 	$(SIZE) $@

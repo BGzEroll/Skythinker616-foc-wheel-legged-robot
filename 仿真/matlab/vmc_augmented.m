@@ -4,10 +4,11 @@ function [Ad,Bd,Q,R]=vmc_augmented(A,D,B,w,m,T,C)
 wh=[3 6]; H=[zeros(2,9) B(:,wh)']; G=diag(m.gain);
 A=A-D(:,wh)*G*diag(m.drag)*H;
 E=zeros(27); E(1:21,1:23)=[A D(:,wh)*G];
-E(22:23,22:23)=-eye(2)/m.electrical;
-E(24:25,26:27)=eye(2)*m.pll^2;
-E(26:27,:)=[H zeros(2) -eye(2) -2*m.pll*eye(2)];
-F=[D;zeros(6)]; F(:,wh)=[zeros(21,2);eye(2)/m.electrical;zeros(4,2)];
+rate=diag(ones(2,1)./m.electrical); pll=diag(ones(2,1).*m.pll);
+E(22:23,22:23)=-rate;
+E(24:25,26:27)=pll^2;
+E(26:27,:)=[H zeros(2) -eye(2) -2*pll];
+F=[D;zeros(6)]; F(:,wh)=[zeros(21,2);rate;zeros(4,2)];
 P=expm([E F;zeros(6,33)]*m.h);
 X=eye(41); x=X(1:21,:); vf=X(22:23,:); I=X(24:25,:);
 c=X(26:27,:); old=X(28:33,:); da=X(34:35,:);

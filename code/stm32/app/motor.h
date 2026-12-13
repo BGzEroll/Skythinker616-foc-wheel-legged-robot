@@ -1,8 +1,10 @@
 #pragma once
 #include <stdbool.h>
-#include "can_protocol.h"
+#include "params.h"
 
 void motor_init(void);
+void motor_config(unsigned slot, const Params *p);
+int motor_busy(void);
 void motor_stop(void);
 void motor_identify(void);
 void motor_command(unsigned slot, int speed, unsigned flags);

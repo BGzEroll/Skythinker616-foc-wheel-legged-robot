@@ -2,7 +2,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
-#include "can_protocol.h"
+#include "params.h"
 
 typedef struct { uint32_t word[3]; } UID;
 typedef struct {
@@ -11,9 +11,15 @@ typedef struct {
     bool conflict;
 } Device;
 
-typedef enum { SCAN, BIND, BLINK, UPDATE, RECOVER, SAMPLE } Action;
+typedef struct {
+    UID binding[SLOT_COUNT];
+    Params saved[SLOT_COUNT];
+} Setup;
+typedef enum { SCAN, BIND, BLINK, UPDATE, RECOVER, SAMPLE, APPLY, SAVE, RESTORE, READ_BACK, IMPORT, EXPERIMENT } Action;
 typedef struct {
     Action action;
+    Setup setup;
+    int profile;
     int count, slot;
     UID target[SLOT_COUNT];
     uint8_t *image;
@@ -27,7 +33,12 @@ typedef struct {
     int error, offset, received;
 } Result;
 typedef struct {
-    UID binding[SLOT_COUNT];
+    Setup setup;
+    Params active[SLOT_COUNT];
+    bool synced[SLOT_COUNT];
+    int rows, test_slot, profile, dma_rows;
+    uint32_t stats[2][9][2];
+    bool stopped;
     Device devices[SLOT_COUNT];
     int count, results;
     Result result[SLOT_COUNT];
@@ -41,8 +52,20 @@ static inline bool uid_equal(UID a, UID b) { return !memcmp(&a, &b, sizeof a); }
 static inline unsigned uid_address(UID uid) { return device_address(&uid); }
 
 void config_init(void);
-void config_load(UID binding[SLOT_COUNT]);
-bool config_save(const UID binding[SLOT_COUNT]);
+void config_load(Setup *s);
+bool config_save(const Setup *s);
+bool config_bind(Setup *s, UID uid, int old, int slot);
+bool matches_lqr(int slot, UID uid, const Params *p);
+void sync_devices(Status *s);
+bool configure(Status *s, const Job *j);
+void experiment(Status *s, const Job *j);
+void period_start(void);
+bool period_wait(void);
+void period_stop(void);
+void prepare_test(void);
+void heartbeat(void);
+void stop_test(void);
+int format_row(int i, bool dma, char *dst);
 void wifi_init(void);
 void web_init(void);
 

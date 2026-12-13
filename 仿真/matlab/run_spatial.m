@@ -35,10 +35,10 @@ if useSpeed
     if vmc
         [~,~,B]=spatial_dynamics(q,v,p);
         cmd=vmc_map(q,B)*cmd;
-        da=vf; P=pll_transition(m.pll,dt);
+        da=vf; P=blkdiag(pll_transition(m.pll(1),dt),pll_transition(m.pll(end),dt));
         virtualLog=zeros(N,6);
     end
-    motorLog=zeros(N,12); a=exp(-dt/m.electrical); b=(1-a)*m.electrical/dt;
+    motorLog=zeros(N,12); a=exp(-dt./m.electrical); b=(1-a).*m.electrical/dt;
 end
 for i=1:N
     [M,f,B,obs]=spatial_dynamics(q,v,p);
@@ -46,7 +46,7 @@ for i=1:N
         omega=B(:,wh)'*v;
         if vmc
             measured=round(angle/m.quantum)*m.quantum;
-            z=P*[vf da (measured-enc)/dt]';
+            z=reshape(P*reshape([vf da (measured-enc)/dt]',6,1),3,2);
             vf=z(1,:)'; da=z(2,:)'; enc=measured;
         elseif mod(i-1,inner)==0
             measured=round(angle/m.quantum)*m.quantum;
@@ -123,9 +123,9 @@ for i=1:N
             end
         end
         tau=min(p.limit,max(-p.limit,active));
-        avg=b*c+(1-b)*duty;
+        avg=b.*c+(1-b).*duty;
         tau(wh)=(1+m.skew*[1;-1]).*m.gain.*(avg-m.drag.*omega-m.friction.*tanh(omega/.18));
-        c=a*c+(1-a)*duty;
+        c=a.*c+(1-a).*duty;
         angle=angle+dt*(omega+dt*(B(:,wh)'*(M\(f+B*tau)))/2);
         if vmc,virtualLog(i,:)=virtual';end
         motorLog(i,:)=[cmd(wh);omega;vf;I;duty;c]';

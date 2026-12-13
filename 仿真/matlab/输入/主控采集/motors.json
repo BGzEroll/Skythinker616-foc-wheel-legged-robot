@@ -1,0 +1,268 @@
+{
+  "schema": 1,
+  "lqr": "v1.4.2",
+  "slots": [
+    {
+      "slot": 1,
+      "uid": "000000000000000000000000",
+      "synced": false,
+      "lqrMatch": false,
+      "saved": {
+        "poles": 7,
+        "direction": 0,
+        "electrical_zero": 0,
+        "kp": 0,
+        "ki": 0,
+        "delta_milli": 1000,
+        "integral_limit": 923,
+        "pll": 450,
+        "lead_us": 200,
+        "sf": 3,
+        "fth": 0,
+        "pwm_limit": 923,
+        "speed_centi": 4000,
+        "mechanical_dir": 0,
+        "mechanical_zero": 0,
+        "phase_mohm": 0,
+        "phase_uh": 0
+      },
+      "active": null
+    },
+    {
+      "slot": 2,
+      "uid": "000000000000000000000000",
+      "synced": false,
+      "lqrMatch": false,
+      "saved": {
+        "poles": 7,
+        "direction": 0,
+        "electrical_zero": 0,
+        "kp": 0,
+        "ki": 0,
+        "delta_milli": 1000,
+        "integral_limit": 923,
+        "pll": 450,
+        "lead_us": 200,
+        "sf": 3,
+        "fth": 0,
+        "pwm_limit": 923,
+        "speed_centi": 4000,
+        "mechanical_dir": 0,
+        "mechanical_zero": 0,
+        "phase_mohm": 0,
+        "phase_uh": 0
+      },
+      "active": null
+    },
+    {
+      "slot": 3,
+      "uid": "05D9FF393937574643065522",
+      "synced": true,
+      "lqrMatch": true,
+      "saved": {
+        "poles": 7,
+        "direction": -1,
+        "electrical_zero": 43846,
+        "kp": 38,
+        "ki": 1200,
+        "delta_milli": 1000,
+        "integral_limit": 923,
+        "pll": 450,
+        "lead_us": 200,
+        "sf": 3,
+        "fth": 0,
+        "pwm_limit": 923,
+        "speed_centi": 4000,
+        "mechanical_dir": 0,
+        "mechanical_zero": 0,
+        "phase_mohm": 2800,
+        "phase_uh": 900
+      },
+      "active": {
+        "poles": 7,
+        "direction": -1,
+        "electrical_zero": 43846,
+        "kp": 38,
+        "ki": 1200,
+        "delta_milli": 1000,
+        "integral_limit": 923,
+        "pll": 450,
+        "lead_us": 200,
+        "sf": 3,
+        "fth": 0,
+        "pwm_limit": 923,
+        "speed_centi": 4000,
+        "mechanical_dir": 0,
+        "mechanical_zero": 0,
+        "phase_mohm": 2800,
+        "phase_uh": 900
+      }
+    },
+    {
+      "slot": 4,
+      "uid": "000000000000000000000000",
+      "synced": false,
+      "lqrMatch": false,
+      "saved": {
+        "poles": 7,
+        "direction": 0,
+        "electrical_zero": 0,
+        "kp": 0,
+        "ki": 0,
+        "delta_milli": 1000,
+        "integral_limit": 923,
+        "pll": 450,
+        "lead_us": 200,
+        "sf": 3,
+        "fth": 0,
+        "pwm_limit": 923,
+        "speed_centi": 4000,
+        "mechanical_dir": 0,
+        "mechanical_zero": 0,
+        "phase_mohm": 0,
+        "phase_uh": 0
+      },
+      "active": null
+    },
+    {
+      "slot": 5,
+      "uid": "000000000000000000000000",
+      "synced": false,
+      "lqrMatch": false,
+      "saved": {
+        "poles": 7,
+        "direction": 0,
+        "electrical_zero": 0,
+        "kp": 0,
+        "ki": 0,
+        "delta_milli": 1000,
+        "integral_limit": 923,
+        "pll": 450,
+        "lead_us": 200,
+        "sf": 3,
+        "fth": 0,
+        "pwm_limit": 923,
+        "speed_centi": 4000,
+        "mechanical_dir": 0,
+        "mechanical_zero": 0,
+        "phase_mohm": 0,
+        "phase_uh": 0
+      },
+      "active": null
+    },
+    {
+      "slot": 6,
+      "uid": "05D9FF333830545043235770",
+      "synced": true,
+      "lqrMatch": true,
+      "saved": {
+        "poles": 7,
+        "direction": 1,
+        "electrical_zero": 49791,
+        "kp": 44,
+        "ki": 1000,
+        "delta_milli": 1000,
+        "integral_limit": 923,
+        "pll": 450,
+        "lead_us": 200,
+        "sf": 3,
+        "fth": 0,
+        "pwm_limit": 923,
+        "speed_centi": 4000,
+        "mechanical_dir": 0,
+        "mechanical_zero": 0,
+        "phase_mohm": 2800,
+        "phase_uh": 900
+      },
+      "active": {
+        "poles": 7,
+        "direction": 1,
+        "electrical_zero": 49791,
+        "kp": 44,
+        "ki": 1000,
+        "delta_milli": 1000,
+        "integral_limit": 923,
+        "pll": 450,
+        "lead_us": 200,
+        "sf": 3,
+        "fth": 0,
+        "pwm_limit": 923,
+        "speed_centi": 4000,
+        "mechanical_dir": 0,
+        "mechanical_zero": 0,
+        "phase_mohm": 2800,
+        "phase_uh": 900
+      }
+    }
+  ],
+  "limits": {
+    "poles": [
+      1,
+      31
+    ],
+    "direction": [
+      -1,
+      1
+    ],
+    "electrical_zero": [
+      0,
+      65535
+    ],
+    "kp": [
+      0,
+      100
+    ],
+    "ki": [
+      0,
+      5000
+    ],
+    "delta_milli": [
+      0,
+      10000
+    ],
+    "integral_limit": [
+      0,
+      923
+    ],
+    "pll": [
+      100,
+      700
+    ],
+    "lead_us": [
+      0,
+      1000
+    ],
+    "sf": [
+      0,
+      3
+    ],
+    "fth": [
+      0,
+      7
+    ],
+    "pwm_limit": [
+      0,
+      923
+    ],
+    "speed_centi": [
+      0,
+      4000
+    ],
+    "mechanical_dir": [
+      -1,
+      1
+    ],
+    "mechanical_zero": [
+      0,
+      4095
+    ],
+    "phase_mohm": [
+      0,
+      100000
+    ],
+    "phase_uh": [
+      0,
+      100000
+    ]
+  }
+}

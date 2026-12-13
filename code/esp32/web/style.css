@@ -46,3 +46,13 @@ main,header>div{padding-inline:16px}.grid{grid-template-columns:repeat(2,1fr)}
 .row .actions{justify-content:end}.intro{margin-top:18px}nav{gap:18px}
 }
 @media(max-width:520px){.grid{grid-template-columns:1fr}.brand{font-size:15px}header small{display:none}h1{font-size:23px}.actions{gap:6px}button,select{padding:7px 10px}nav{gap:13px}}
+nav{overflow:auto;white-space:nowrap}
+a{color:var(--brand)}
+.testbar,#sync{margin:16px 0}
+#stop,#stop:hover{background:#b42d2d;color:white;border-color:#952020}
+#fields fieldset{border:0;border-top:1px solid var(--line);padding:8px 0 16px;margin:0;min-width:0}
+#fields legend{font-weight:600;padding-right:12px}
+#fields .grid{margin:2px 0 5px;gap:12px 24px}
+#fields input{font:inherit;color:var(--ink);border:1px solid #cdd8e2;border-radius:6px;width:100%;padding:6px 9px;display:block;margin:4px 0}
+#fields input:invalid{border-color:#b42d2d}
+#fields small.changed{color:#a65300}
