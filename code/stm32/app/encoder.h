@@ -1,4 +1,16 @@
 #pragma once
 #include <stdint.h>
+
+/* angle 和 rate 分别为 Q12 编码器计数和 Q12 计数/ms。 */
+typedef struct {
+    unsigned stamp, raw;
+    int angle, rate;
+} Rotor;
+
 void encoder_init(void);
-int encoder_angle(uint8_t *status);
+void encoder_poll(void);
+Rotor encoder_latest(void);
+void encoder_record(void);
+uint32_t encoder_stat(unsigned key);
+void encoder_trace(unsigned index, uint32_t words[2]);
+void encoder_release(void);

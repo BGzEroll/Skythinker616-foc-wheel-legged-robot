@@ -2,7 +2,11 @@
 
 将 MATLAB 当前文件夹设为 `仿真/matlab`。已在 R2025b 验证。回放已有结果只需 MATLAB，重新求解三维模型还需 Control System Toolbox。
 
-## 轮速闭环试验
+## 20 kHz 轮板与 VMC
+
+运行 `wheel_bench` 复算轮板实测，`[S,T]=vmc_study;` 运行 500 Hz 虚拟腿控制，`export_wheel_lqr` 导出当前 35 维增益与主机核对数据。详见[轮板测试与 VMC](轮板20kHz.md)。
+
+## 历史轮速闭环试验
 
 运行 `[S,T]=speed_study;` 复算[架空辨识和整车 LQR](轮速闭环.md)。此路径使用轮速指令。下方原有六路力矩仿真入口保持不变。
 

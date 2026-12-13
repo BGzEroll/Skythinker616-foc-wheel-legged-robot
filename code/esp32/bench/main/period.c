@@ -47,20 +47,24 @@ static void run(unsigned period)
     printf("CAN %u %u %u %u %u %u\n",period,start[GROUPS-1]-start[0],full,timely,sum,worst);
 }
 
+void statistics(int k);
+
 void measure_period(void)
 {
     DeviceInfo d;
     for (int i=0;i<6;i++) {
-        if (!can_describe(ids[i],DISCOVER,0,&d) || !d.app || d.version!=(i%3==2?1058:1024)) return;
+        if (!can_describe(ids[i],DISCOVER,0,&d) || !d.app || d.version!=(i%3==2?1088:1024)) return;
     }
     for (int i=0;i<6;i++) {
         if (!can_describe(ids[i],ASSIGN_SLOT,i+1,&d) || d.slot!=i+1) return;
     }
+    statistics(0); statistics(1);
     for (int i=0;i<3;i++) {
         run(2000);
         run(1250);
         run(1000);
     }
+    statistics(0); statistics(1);
     for (int i=0;i<6;i++) {
         if (i%3!=2) can_describe(ids[i],ASSIGN_SLOT,0,&d);
     }

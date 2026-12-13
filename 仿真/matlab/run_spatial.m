@@ -3,8 +3,9 @@ function S=run_spatial(dt,duration,m)
 if nargin<1,dt=.0005;end
 if nargin<2,duration=14;end
 p=spatial_params; useSpeed=nargin==3;
-pitch=1;
+pitch=1; vmc=useSpeed && isfield(m,'pll');
 if useSpeed
+    if isfield(m,'bump'),p.bump=m.bump;end
     p.wheel=m; p.sample=m.sample; pitch=m.pitch;
     inner=round(m.h/dt); lag=round(m.delay/dt);
     assert(inner>=1 && abs(inner*dt-m.h)<1e-10)
@@ -31,13 +32,23 @@ air=false; landed=false;
 if useSpeed
     wh=[3 6]; prev=g(2).tau; prev(wh)=0; cmd=prev;
     vf=zeros(2,1); I=vf; c=vf; angle=vf; enc=vf; duty=vf;
+    if vmc
+        [~,~,B]=spatial_dynamics(q,v,p);
+        cmd=vmc_map(q,B)*cmd;
+        da=vf; P=pll_transition(m.pll,dt);
+        virtualLog=zeros(N,6);
+    end
     motorLog=zeros(N,12); a=exp(-dt/m.electrical); b=(1-a)*m.electrical/dt;
 end
 for i=1:N
     [M,f,B,obs]=spatial_dynamics(q,v,p);
     if useSpeed
         omega=B(:,wh)'*v;
-        if mod(i-1,inner)==0
+        if vmc
+            measured=round(angle/m.quantum)*m.quantum;
+            z=P*[vf da (measured-enc)/dt]';
+            vf=z(1,:)'; da=z(2,:)'; enc=measured;
+        elseif mod(i-1,inner)==0
             measured=round(angle/m.quantum)*m.quantum;
             vf=vf+m.alpha*((measured-enc)/m.h-vf);
             enc=measured;
@@ -64,9 +75,19 @@ for i=1:N
             prev=cmd;
             s=speed(i)/p.r; base(wh)=s;
             bias=m.drag*s+m.friction*tanh(s/.18);
-            state=[state;vf-s;I-bias;c-bias;prev-base];
+            if vmc
+                T=vmc_map(q,B);
+                hold=(1-u)*g(j).hold+u*g(j+1).hold; hold(wh)=s;
+                state=[state;vf-s;I-bias;c-bias;prev-hold;da];
+            else
+                state=[state;vf-s;I-bias;c-bias;prev-base];
+            end
         end
         cmd=base-K*state;
+        if vmc
+            virtual=cmd;
+            cmd=T*virtual;
+        end
         % 离地后卸去静态支撑力，用轮轴相对机身的位置和速度收腿。
         if time(i)>11.22 && ~landed
             if all(obs(:,5)==0),air=true;end
@@ -94,14 +115,19 @@ for i=1:N
         if mod(i-1,stride)<lag,active=prev;end
         if mod(i-1,inner)==0
             e=active(wh)-vf;
-            I=min(m.maxI,max(-m.maxI,I+m.h*m.ki*e));
-            duty=fix(min(m.maxU,max(-m.maxU,m.kp*e+I)));
+            if vmc
+                [I,duty]=wheel_pi(m,I,e);
+            else
+                I=min(m.maxI,max(-m.maxI,I+m.h*m.ki*e));
+                duty=fix(min(m.maxU,max(-m.maxU,m.kp*e+I)));
+            end
         end
         tau=min(p.limit,max(-p.limit,active));
         avg=b*c+(1-b)*duty;
         tau(wh)=(1+m.skew*[1;-1]).*m.gain.*(avg-m.drag.*omega-m.friction.*tanh(omega/.18));
         c=a*c+(1-a)*duty;
         angle=angle+dt*(omega+dt*(B(:,wh)'*(M\(f+B*tau)))/2);
+        if vmc,virtualLog(i,:)=virtual';end
         motorLog(i,:)=[cmd(wh);omega;vf;I;duty;c]';
         if abs(q(5))>pi/6
             error('wheel:fall','%.4f s 俯仰超过 30 度',t(i))
@@ -122,4 +148,5 @@ end
 S=struct('p',p,'t',t,'q',log(:,1:12),'v',log(:,13:24),'tau',log(:,25:30),...
     'left',log(:,31:36),'right',log(:,37:42),'target',log(:,43),'xRef',xRef,'speed',speed);
 if useSpeed,S.wheel=motorLog;end
+if vmc,S.virtual=virtualLog;end
 end

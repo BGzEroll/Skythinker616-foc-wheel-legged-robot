@@ -14,7 +14,17 @@ D=[zeros(9,6);M\B];
 
 % 平移、姿态、两侧轮轴位置和全部速度的权重。横向位置无直接驱动。
 w=[6 27 5 6 3 32 24 32 24 1.7 .1 .9 .13 .12 .12 .6 .55 .003 .6 .55 .003];
-if isfield(p,'wheel')
+if isfield(p,'wheel') && isfield(p.wheel,'pll')
+    T=vmc_map(q,B); tau([3 6])=0; tau=T\tau;
+    C=zeros(6,n);
+    for i=find(ismember(ids,[7 8 10 11]))
+        a=q; b=q; a(ids(i))=a(ids(i))+e; b(ids(i))=b(ids(i))-e;
+        [~,~,Ba]=spatial_dynamics(a,v,p); [~,~,Bb]=spatial_dynamics(b,v,p);
+        C(:,i)=(vmc_map(a,Ba)-vmc_map(b,Bb))*tau/(2*e);
+    end
+    [Ad,Bd,Q,R]=vmc_augmented(A,D,B,w,p.wheel,T,C);
+    [K,~,poles]=dlqr(Ad,Bd,Q,R);
+elseif isfield(p,'wheel')
     [Ad,Bd,Q,R]=wheel_augmented(A,D,B,w,p.wheel);
     tau([3 6])=0;
     [K,~,poles]=dlqr(Ad,Bd,Q,R);
@@ -23,6 +33,7 @@ else
     [K,~,poles]=dlqr(S.A,S.B,diag(w.^2),diag([1 1 12 1 1 12]));
 end
 g=struct('K',K,'q',q,'tau',tau,'ids',ids,'rho',max(abs(poles)));
+if isfield(p,'wheel') && isfield(p.wheel,'pll'),g.hold=T*tau;end
 end
 function y=rate(x,t,p,ids)
 [M,f,B]=spatial_dynamics(x(1:12),x(13:24),p);

@@ -10,7 +10,25 @@
 .endr
 .word 0x324c4857  /* WHL2 */
 .word APP_VERSION
-.rept 50
+/* 前 9 个向量含镜像标记和版本。 */
+.rept 7+17
+    .word Default_Handler
+.endr
+.word DMA1_Channel7_IRQHandler
+.rept 2
+    .word Default_Handler
+.endr
+.word USB_LP_CAN1_RX0_IRQHandler
+.rept 7
+    .word Default_Handler
+.endr
+.word TIM2_IRQHandler
+.rept 2
+    .word Default_Handler
+.endr
+.word I2C1_EV_IRQHandler
+.word I2C1_ER_IRQHandler
+.rept 10
     .word Default_Handler
 .endr
 

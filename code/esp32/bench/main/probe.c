@@ -56,6 +56,32 @@ static bool exchange(int k, int i, bool enable, Row *row)
 
 void measure_period(void);
 
+static bool query(int k, uint16_t key, uint32_t data[2])
+{
+    Frame f;
+    if (!can_request(ids[k],WHEEL_QUERY,&key,2,WHEEL_DATA,&f)) return false;
+    memcpy(data,f.data,8);
+    return true;
+}
+
+void statistics(int k)
+{
+    for (int j=0; j<6; ++j) {
+        uint32_t d[2];
+        if (!query(k,j,d)) { puts("NO STATS"); return; }
+        printf("Q %d %d %lu %lu\n",k,j,d[0],d[1]);
+    }
+}
+
+static void trace(int k)
+{
+    uint32_t d[2];
+    for (int i=0; i<768; ++i) {
+        if (!query(k,16+i,d)) return;
+        printf("R %lu %lu %d %lu\n",d[0]&65535,d[0]>>16,(int16_t)d[1],d[1]>>16);
+    }
+}
+
 void app_main(void)
 {
     can_init();
@@ -67,7 +93,7 @@ void app_main(void)
         if (!can_identity(ids[j],&u) || !can_describe(ids[j],DISCOVER,0,&d)) return;
         printf("S %d %u %u %u %u\n",j,d.app,d.slot,d.boot,d.version);
         if (!d.app || d.slot != 3+3*j || d.boot != 3) return;
-        if (d.version==1058) {
+        if (d.version==1088) {
             if (k!=-1) { measure_period(); return; }
             k=j;
         }
@@ -75,15 +101,17 @@ void app_main(void)
     if (k<0) return;
     Row *log = calloc(N,sizeof(Row));
     if (!log) { puts("NO RAM"); return; }
+    statistics(k);
     int first=0;
     Row off={0};
     for (int i=0; i<50; i++) {
         if (!exchange(k,i,false,&off)) {puts("NO FEEDBACK");return;}
         int a=off.fb.encoder.angle_seq & 4095;
         if (!i) first=a;
-        if ((off.fb.status & 0xa0)!=0x20 || ((a-first+12)&4095)>24) return;
+        if (off.fb.status!=1 || ((a-first+12)&4095)>24) return;
         vTaskDelay(8);
     }
+    uint32_t scratch[2];
     printf("READY%d\n",k);
     uint8_t c=0;
     for (int i=0; i<500; ++i) {
@@ -92,6 +120,7 @@ void app_main(void)
     }
     bool cruise = c=='H'+k;
     if (!cruise && c!='L'+k) return;
+    if (!cruise && !query(k,6,scratch)) return;
     unsigned last=esp_timer_get_time();
     TickType_t tick=xTaskGetTickCount();
     int n=0;
@@ -103,7 +132,9 @@ void app_main(void)
         if ((unsigned)esp_timer_get_time()-last>250000) break;
         log[n].ref=reference(n,cruise);
         if (!exchange(k,n,true,log+n)) break;
-        if (n>2 && (log[n].fb.status & 0xa0)!=0xa0) break;
+        if (n>2 && log[n].fb.status!=129) break;
+        /* 等斜坡越过 +2 rad/s 再预约，首次 +7.38 rad/s 触发。 */
+        if (cruise && n==320 && !query(k,6,scratch)) break;
         vTaskDelayUntil(&tick,pdMS_TO_TICKS(2));
     }
 stop:
@@ -111,6 +142,8 @@ stop:
     vTaskDelay(30);
     bool ok=exchange(k,0,false,&off);
     printf("STOP %d %d %d\n",n,ok,off.fb.status);
+    statistics(k);
+    trace(k);
     for (int i=0; i<n; i++) {
         if (i % 128 == 0) vTaskDelay(1);
         Row r=log[i];

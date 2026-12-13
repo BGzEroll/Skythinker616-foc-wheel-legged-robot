@@ -23,12 +23,12 @@ typedef struct {
     FeedbackFrame encoder;
     int16_t integral_centi; /* PI 积分输出，0.01 PWM 计数 */
     int8_t duty;
-    uint8_t status;         /* AS5600 STATUS，bit7 为 PA3 */
+    uint8_t status;         /* bit0 为角度有效，bit7 为 PA3 */
 } WheelFeedback;
 
 /* 扩展帧 [消息类型 5 位 | 地址 24 位]，多字节数据小端。 */
 enum {
-    DISCOVER = 0x10, INFO, GET_UID, UID_LO, UID_HI, ASSIGN_SLOT, IDENTIFY,
+    DISCOVER = 0x10, INFO, GET_UID, UID_LO, UID_HI, ASSIGN_SLOT, IDENTIFY, WHEEL_QUERY, WHEEL_DATA,
     ENTER_BOOT = 0x18, BEGIN_UPDATE, WRITE_DATA, ACK, FINISH_UPDATE, RUN_APP
 };
 #define APP_MAGIC 0x324c4857u  /* WHL2，向量表保留字 7 */
