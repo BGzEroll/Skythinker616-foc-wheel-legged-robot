@@ -4,22 +4,31 @@ set(fig,'DefaultAxesFontName','微软雅黑','DefaultTextFontName','微软雅黑
 tl=tiledlayout(fig,4,2,'Padding','compact','TileSpacing','compact');
 title(tl,'轮端架空实测与三维整车仿真','FontSize',18)
 names=["左轮","右轮"];
-for i=1:2
-    x=trace(i); nexttile
-    plot(x.t,x.speed,x.t,x.model,'LineWidth',1);grid on;xlim([0 3])
-    title(names(i)+"  ·  阶跃拟合");ylabel('速度 (rad/s)')
-    legend('轮板反馈','模型','Location','southwest','Orientation','horizontal')
+m=S.p.wheel;
+if m.maxU==923
+    split=3.5; stop=7; label="反转验证";
+else
+    split=3; stop=4.5; label="扫频验证局部";
 end
 for i=1:2
     x=trace(i); nexttile
     plot(x.t,x.ref,'--','Color',[.4 .4 .4]);hold on
-    plot(x.t,x.speed,x.t,x.model,'LineWidth',1);grid on;xlim([3 4.5])
-    title(sprintf('%s  ·  扫频验证局部，整段 RMSE %.3f rad/s',names(i),S.p.wheel.rmse(i)))
+    set(gca,'ColorOrderIndex',1)
+    plot(x.t,x.speed,x.t,x.model,'LineWidth',1);grid on;xlim([0 split])
+    title(names(i)+"  ·  阶跃拟合");ylabel('速度 (rad/s)')
+    legend('指令','轮板反馈','模型','Location','northeast','Orientation','horizontal')
+end
+for i=1:2
+    x=trace(i); nexttile
+    plot(x.t,x.ref,'--','Color',[.4 .4 .4]);hold on
+    set(gca,'ColorOrderIndex',1)
+    plot(x.t,x.speed,x.t,x.model,'LineWidth',1);grid on;xlim([split stop])
+    title(sprintf('%s  ·  %s，整段 RMSE %.3f rad/s',names(i),label,m.rmse(i)))
     ylabel('速度 (rad/s)');xlabel('时间 (s)')
-    legend('指令','轮板反馈','模型','Location','southwest','Orientation','horizontal')
+    if split==3,legend('指令','轮板反馈','模型','Location','southwest','Orientation','horizontal');end
 end
 nexttile([1 2]); plot(S.t,S.xRef,'k--',S.t,S.q(:,1),'LineWidth',1.4);grid on
-title('仅仿真  ·  轮端限幅 400 计数、24 rad/s，整车 500 Hz，速度环 1 kHz')
+title(sprintf('仅仿真  ·  轮端限幅 %d 计数、%d rad/s，整车 500 Hz，速度环 1 kHz',m.maxU,m.maxRef))
 ylabel('纵向位置 (m)');legend('目标','仿真','Location','northeast','Orientation','horizontal')
 nexttile;plot(S.t,rad2deg(S.q(:,4:6)));grid on;ylabel('角度 (°)');xlabel('时间 (s)')
 legend('侧倾','俯仰','偏航','Orientation','horizontal')

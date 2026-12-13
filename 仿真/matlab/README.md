@@ -2,9 +2,13 @@
 
 将 MATLAB 当前文件夹设为 `仿真/matlab`。已在 R2025b 验证。回放已有结果只需 MATLAB，重新求解三维模型还需 Control System Toolbox。
 
-## 20 kHz 轮板与 VMC
+## 12 V 轮板与整车 VMC
 
-运行 `wheel_bench` 复算轮板实测，`[S,T]=vmc_study;` 运行 500 Hz 虚拟腿控制，`export_wheel_lqr` 导出当前 35 维增益与主机核对数据。详见[轮板测试与 VMC](轮板20kHz.md)。
+运行 `bus_bench` 复算架空平台速度，`[S,T]=vmc_study("bus");` 辨识 v1.3.0 并仿真，`export_wheel_lqr` 导出当前 35 维增益与主机核对数据。详见[12 V 实测与仿真](轮板12V.md)。
+
+## 历史 20 kHz 轮板与 VMC
+
+运行 `wheel_bench` 复算轮板实测，`[S,T]=vmc_study;` 运行原 v1.2.0 的 500 Hz 虚拟腿控制。详见[轮板测试与 VMC](轮板20kHz.md)。
 
 ## 历史轮速闭环试验
 

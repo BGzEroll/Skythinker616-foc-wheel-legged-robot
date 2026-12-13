@@ -1,0 +1,5 @@
+run,wheel,ticks,reads,rate_Hz,avg_cycles,peak_cycles,peak_PI_cycles,lag_cycles,gap_cycles,late,errors,max_good_dt_cycles,max_PWM,min_PWM,saturated_ms,enabled_ms
+passive12,L,256150,162839,12714.35,739.73,742,763,79,3224,0,0,6418,0.0,0.0,0,0
+busL,L,148987,94322,12661.78,776.13,772,1012,81,3226,0,0,6604,923.0,-923.0,4,7006
+passive12,R,255714,162467,12706.93,739.72,742,763,79,3224,0,0,6418,0.0,0.0,0,0
+busR,R,148735,94145,12659.43,776.29,772,1014,77,3222,0,0,6606,923.0,-923.0,4,6994

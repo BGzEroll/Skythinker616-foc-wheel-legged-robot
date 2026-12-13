@@ -1,6 +1,9 @@
 #pragma once
 #include <stdint.h>
 
+/* 线性 SVPWM，等效相电压幅值不超过母线电压 / sqrt(3)。 */
+enum { PWM_TOP = 1600, MOD_LIMIT = 923 }; /* floor(1600/sqrt(3)) */
+
 /* 一周 256 段，Q15，末点与首点相同。 */
 static const int16_t sine[257] = {
     0, 804, 1608, 2410, 3212, 4011, 4808, 5602,
@@ -43,7 +46,7 @@ static inline int phase_voltage(uint16_t phase, int duty)
     unsigned i = phase >> 8;
     int a = sine[i], b = sine[i+1];
     int s = a + (((b-a)*(phase & 255) + 128) >> 8);
-    return (s*duty) >> 15;
+    return (int)(((int64_t)s*duty) >> 15);
 }
 
 /* 电压幅值与舍入残差均用 Q8 PWM 计数。 */
@@ -51,7 +54,7 @@ static inline int compare(int voltage, int *fraction)
 {
     int sum = voltage + *fraction;
     *fraction = sum & 255;
-    return 800 + (sum >> 8);
+    return PWM_TOP/2 + (sum >> 8);
 }
 
 static inline void modulate(unsigned phase, int duty)

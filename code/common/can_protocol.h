@@ -21,10 +21,30 @@ typedef struct {
 
 typedef struct {
     FeedbackFrame encoder;
-    int16_t integral_centi; /* PI 积分输出，0.01 PWM 计数 */
-    int8_t duty;
-    uint8_t status;         /* bit0 为角度有效，bit7 为 PA3 */
+    uint32_t drive;
 } WheelFeedback;
+
+/* v1.3：积分 18 位（0.01 计数），有符号幅值 11 位，bit30 有效，bit31 使能。 */
+static inline uint32_t wheel_drive(int integral_centi, int duty, int valid, int enabled)
+{
+    return ((uint32_t)integral_centi & 0x3ffff) | (((uint32_t)duty & 0x7ff) << 18)
+        | ((uint32_t)valid << 30) | ((uint32_t)enabled << 31);
+}
+
+static inline int wheel_integral(uint32_t drive)
+{
+    return (int)((drive & 0x3ffff) ^ 0x20000) - 0x20000;
+}
+
+static inline int wheel_duty(uint32_t drive)
+{
+    return (int)(((drive >> 18) & 0x7ff) ^ 0x400) - 0x400;
+}
+
+static inline int wheel_status(uint32_t drive)
+{
+    return ((drive >> 30) & 1) | ((drive >> 24) & 128);
+}
 
 /* 扩展帧 [消息类型 5 位 | 地址 24 位]，多字节数据小端。 */
 enum {

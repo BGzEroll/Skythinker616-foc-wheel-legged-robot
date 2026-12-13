@@ -16,6 +16,23 @@ typedef struct {
     WheelFeedback fb;
 } Row;
 
+/* 架空分级测试。平台间阶跃不超过 10 rad/s。末尾从静止给单帧指令，
+ * 每次间隔 300 ms，测试调制峰值，不持续请求最高轮速。 */
+static int bus_reference(int i)
+{
+    int t=i%1750, sign=i<1750 ? 1 : -1;
+    int ref=0;
+    if (t>=100 && t<200) ref=200;
+    if (t>=200 && t<350) ref=600;
+    if (t>=350 && t<500) ref=1400;
+    if (t>=500 && t<750) ref=2400;
+    if (t>=750 && t<1150) ref=(1150-t)*6;
+    if (t==1250) ref=1200;
+    if (t==1400) ref=2000;
+    if (t==1550) ref=3000;
+    return sign*ref;
+}
+
 static int reference(int i, bool cruise)
 {
     if (cruise) {
@@ -66,7 +83,8 @@ static bool query(int k, uint16_t key, uint32_t data[2])
 
 void statistics(int k)
 {
-    for (int j=0; j<6; ++j) {
+    for (int j=0; j<9; ++j) {
+        if (j==6) continue;
         uint32_t d[2];
         if (!query(k,j,d)) { puts("NO STATS"); return; }
         printf("Q %d %d %lu %lu\n",k,j,d[0],d[1]);
@@ -78,7 +96,7 @@ static void trace(int k)
     uint32_t d[2];
     for (int i=0; i<768; ++i) {
         if (!query(k,16+i,d)) return;
-        printf("R %lu %lu %d %lu\n",d[0]&65535,d[0]>>16,(int16_t)d[1],d[1]>>16);
+        printf("R %lu %lu %d %lu\n",d[0]&65535,d[0]>>16,4*(int16_t)d[1],d[1]>>16);
     }
 }
 
@@ -93,7 +111,7 @@ void app_main(void)
         if (!can_identity(ids[j],&u) || !can_describe(ids[j],DISCOVER,0,&d)) return;
         printf("S %d %u %u %u %u\n",j,d.app,d.slot,d.boot,d.version);
         if (!d.app || d.slot != 3+3*j || d.boot != 3) return;
-        if (d.version==1088) {
+        if (d.version==1120) {
             if (k!=-1) { measure_period(); return; }
             k=j;
         }
@@ -108,7 +126,7 @@ void app_main(void)
         if (!exchange(k,i,false,&off)) {puts("NO FEEDBACK");return;}
         int a=off.fb.encoder.angle_seq & 4095;
         if (!i) first=a;
-        if (off.fb.status!=1 || ((a-first+12)&4095)>24) return;
+        if (wheel_status(off.fb.drive)!=1 || ((a-first+12)&4095)>24) return;
         vTaskDelay(8);
     }
     uint32_t scratch[2];
@@ -119,7 +137,8 @@ void app_main(void)
         vTaskDelay(10);
     }
     bool cruise = c=='H'+k;
-    if (!cruise && c!='L'+k) return;
+    bool bus = c=='B'+k;
+    if (!bus && !cruise && c!='L'+k) return;
     if (!cruise && !query(k,6,scratch)) return;
     unsigned last=esp_timer_get_time();
     TickType_t tick=xTaskGetTickCount();
@@ -130,9 +149,16 @@ void app_main(void)
             last=esp_timer_get_time();
         }
         if ((unsigned)esp_timer_get_time()-last>250000) break;
-        log[n].ref=reference(n,cruise);
+        int t=n%1750;
+        log[n].ref=bus ? bus_reference(n) : reference(n,cruise);
+        if (bus && t>=1250 && log[n].ref && abs(log[n-1].fb.encoder.speed_centi_rad_s)>150) break;
         if (!exchange(k,n,true,log+n)) break;
-        if (n>2 && log[n].fb.status!=129) break;
+        if (n>2 && wheel_status(log[n].fb.drive)!=129) break;
+        if (bus) {
+            int speed=log[n].fb.encoder.speed_centi_rad_s;
+            if (abs(speed)>2800 || (t<1250 && abs(wheel_duty(log[n].fb.drive))>600)) break;
+            if ((t==190 || t==340 || t==490 || t==740) && abs(speed-log[n].ref)>150) break;
+        }
         /* 等斜坡越过 +2 rad/s 再预约，首次 +7.38 rad/s 触发。 */
         if (cruise && n==320 && !query(k,6,scratch)) break;
         vTaskDelayUntil(&tick,pdMS_TO_TICKS(2));
@@ -141,7 +167,7 @@ stop:
     can_send(STOP_ALL,NULL,0);
     vTaskDelay(30);
     bool ok=exchange(k,0,false,&off);
-    printf("STOP %d %d %d\n",n,ok,off.fb.status);
+    printf("STOP %d %d %d\n",n,ok,wheel_status(off.fb.drive));
     statistics(k);
     trace(k);
     for (int i=0; i<n; i++) {
@@ -149,7 +175,7 @@ stop:
         Row r=log[i];
         printf("D %u %d %u %d %d %d %u %u\n",r.us-log[0].us,r.ref,
             r.fb.encoder.angle_seq & 4095,r.fb.encoder.speed_centi_rad_s,
-            r.fb.integral_centi,r.fb.duty,r.fb.status,r.latency);
+            wheel_integral(r.fb.drive),wheel_duty(r.fb.drive),wheel_status(r.fb.drive),r.latency);
     }
     puts("FINISH");
     free(log);

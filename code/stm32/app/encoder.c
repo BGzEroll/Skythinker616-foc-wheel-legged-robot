@@ -159,7 +159,7 @@ void DMA1_Channel7_IRQHandler(void)
         e -= 1<<23;
         int de = (int)(((int64_t)e * dt) >> 12);
         r.angle = (pred + ((de * 2949) >> 12)) & 0xffffff;
-        r.rate = __SSAT(r.rate + ((de * 531) >> 12), 17);
+        r.rate = __SSAT(r.rate + ((de * 531) >> 12), 19);
         if (delta > longest) longest = delta;
         if (jump) ++changed;
     }
@@ -173,7 +173,7 @@ void DMA1_Channel7_IRQHandler(void)
     if (i < 768) {
         trace[i].dt = delta;
         trace[i].raw = raw;
-        trace[i].rate = r.rate >> 1;
+        trace[i].rate = r.rate >> 3; /* Q9，覆盖 ±98 rad/s */
         trace[i].phase = r.angle >> 8;
         used = i + 1;
     }

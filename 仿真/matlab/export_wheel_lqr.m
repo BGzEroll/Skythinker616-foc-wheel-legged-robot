@@ -1,8 +1,8 @@
 function export_wheel_lqr(out)
 % 导出 ESP32 的 500 Hz 反馈矩阵及主机对照向量，状态顺序见 vmc_augmented。
-if nargin==0,out=fullfile(fileparts(mfilename('fullpath')),'结果','VMC');end
+if nargin==0,out=fullfile(fileparts(mfilename('fullpath')),'结果','12V');end
 if ~isfolder(out),mkdir(out);end
-p=spatial_params; p.wheel=fit_fast;
+p=spatial_params; p.wheel=fit_fast("bus");
 L=[.084 p.L .123];
 for i=1:3,g(i)=spatial_gain(p,L(i));end
 assert(all([g.rho]<1))

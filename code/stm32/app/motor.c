@@ -20,6 +20,8 @@ static int integral, duty;
 static volatile WheelFeedback feedback;
 static volatile unsigned ticks, cycles, longest, longest_pi, missed, lag, max_gap;
 static unsigned previous;
+static volatile int peak_pos, peak_neg;
+static volatile unsigned saturated, pi_count;
 
 void motor_stop(void)
 {
@@ -47,7 +49,7 @@ void motor_init(void)
 
     /* CH4 下降计数比较，距三相预装载在零点锁存还有 1280 个时钟。 */
     RCC->APB1ENR |= RCC_APB1ENR_TIM2EN;
-    TIM2->ARR = 1600;
+    TIM2->ARR = PWM_TOP;
     TIM2->CCMR1 = 0x6868;
     TIM2->CCMR2 = 0x68;
     TIM2->CCER = 0x111;
@@ -68,7 +70,7 @@ void motor_command(unsigned slot, int ref, unsigned flags)
 {
     if (!wheel_slot) return;
     if (slot != wheel_slot || flags != (CONTROL_ENABLE | WHEEL_SPEED) ||
-        ref < -1000 || ref > 1000) {
+        ref < -4000 || ref > 4000) {
         motor_stop();
         if (!(flags & CONTROL_ENABLE)) fault = 0;
         return;
@@ -86,11 +88,11 @@ static int velocity_pi(int speed)
 {
     int error = target - speed;
     int candidate = integral + error / 2;
-    if (candidate > 55*65536) candidate = 55*65536;
-    if (candidate < -55*65536) candidate = -55*65536;
+    if (candidate > MOD_LIMIT*65536) candidate = MOD_LIMIT*65536;
+    if (candidate < -MOD_LIMIT*65536) candidate = -MOD_LIMIT*65536;
     int u = 32*error + candidate;
-    if (u > 67*65536) return 67*256;
-    if (u < -67*65536) return -67*256;
+    if (u > MOD_LIMIT*65536) return MOD_LIMIT*256;
+    if (u < -MOD_LIMIT*65536) return -MOD_LIMIT*256;
     integral = candidate;
     return u >> 8;
 }
@@ -105,9 +107,9 @@ void TIM2_IRQHandler(void)
     previous = start;
     Rotor r = encoder_latest();
     unsigned age = start - r.stamp;
-    int speed = (r.rate * 25133) >> 10;
+    int speed = (int)(((int64_t)r.rate * 25133) >> 10);
     int ok = r.stamp && age < 32000;
-    if (timeout && (!ok || speed > 819200 || speed < -819200 || !--timeout)) {
+    if (timeout && (!ok || speed > 50*65536 || speed < -50*65536 || !--timeout)) {
         fault = 1;
         motor_stop();
     }
@@ -119,6 +121,12 @@ void TIM2_IRQHandler(void)
             GPIOB->BSRR = (blink_ms / 125) % 2 ? 1u << 15 : 1u << 31;
         }
         duty = enabled ? velocity_pi(speed) : 0;
+        if (enabled) {
+            ++pi_count;
+            if (duty > peak_pos) peak_pos = duty;
+            if (duty < peak_neg) peak_neg = duty;
+            if (duty == MOD_LIMIT*256 || duty == -MOD_LIMIT*256) ++saturated;
+        }
     }
 
     /* 估算采样、传输和下个 PWM 中点合计提前 0.20 ms，另加样本年龄。 */
@@ -132,9 +140,8 @@ void TIM2_IRQHandler(void)
 
     feedback.encoder.angle_seq = r.raw;
     feedback.encoder.speed_centi_rad_s = (speed*100)/65536;
-    feedback.integral_centi = (integral*100)/65536;
-    feedback.duty = duty/256;
-    feedback.status = (ok && !fault) | (enabled << 7);
+    feedback.drive = wheel_drive((int)(((int64_t)integral*100)/65536),
+                                 duty/256, ok && !fault, enabled);
     elapsed = DWT->CYCCNT - start;
     cycles += elapsed;
     if (pi) {
@@ -161,6 +168,8 @@ void motor_query(unsigned key, uint32_t words[2])
     case 4: words[0] = encoder_stat(1); words[1] = encoder_stat(2); break;
     case 5: words[0] = encoder_stat(3); words[1] = encoder_stat(5); break;
     case 6: armed_trace = 1; break;
+    case 7: words[0] = peak_pos; words[1] = -peak_neg; break;
+    case 8: words[0] = saturated; words[1] = pi_count; break;
     default: encoder_trace(key-16, words);
     }
 }
