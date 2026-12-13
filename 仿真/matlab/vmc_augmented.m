@@ -18,8 +18,8 @@ for j=1:n
     u=cmd;
     if j<=delay,u=old;end
     e=u(wh,:)-vf;
-    I=I+m.h*m.ki*e;
-    u(wh,:)=m.kp*e+I;
+    I=I+m.h*m.ki.*e;
+    u(wh,:)=m.kp.*e+I;
     y=P(1:27,:)*[x;c;vf;da;u];
     x=y(1:21,:); c=y(22:23,:); vf=y(24:25,:); da=y(26:27,:);
 end

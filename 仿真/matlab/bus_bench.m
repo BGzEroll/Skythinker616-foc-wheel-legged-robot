@@ -1,11 +1,14 @@
-function T=bus_bench
+function T=bus_bench(dataset)
 % 取 2、6、14 rad/s 平台末 100 ms 和 24 rad/s 平台末 250 ms。
 root=fileparts(mfilename('fullpath'));
-out=fullfile(root,'结果','12V');
+if nargin==0,dataset="bus";end
+folder='12V';
+if dataset=="fine",folder='精调';end
+out=fullfile(root,'结果',folder);
 if ~isfolder(out),mkdir(out);end
 T=table;
 for side=["L" "R"]
-    d=readmatrix(fullfile(root,'输入','轮速',"bus"+side+".csv"));
+    d=readmatrix(fullfile(root,'输入','轮速',dataset+side+".csv"));
     a=unwrap(d(:,3)*2*pi/4096);
     for offset=[0 1750]
         first=offset+[100 200 350 500];

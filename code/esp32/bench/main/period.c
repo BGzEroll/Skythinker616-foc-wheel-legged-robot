@@ -53,7 +53,7 @@ void measure_period(void)
 {
     DeviceInfo d;
     for (int i=0;i<6;i++) {
-        if (!can_describe(ids[i],DISCOVER,0,&d) || !d.app || d.version!=(i%3==2?1120:1024)) return;
+        if (!can_describe(ids[i],DISCOVER,0,&d) || !d.app || d.version!=(i%3==2?1154:1024)) return;
     }
     for (int i=0;i<6;i++) {
         if (!can_describe(ids[i],ASSIGN_SLOT,i+1,&d) || d.slot!=i+1) return;

@@ -7,13 +7,14 @@
 static const struct {
     uint32_t uid[3];
     int direction, zero;
+    int kp, ki;
 } wheel[] = {
-    {{0x05d9ff39,0x39375746,0x43065522}, -1, 43846},
-    {{0x05d9ff33,0x38305450,0x43235770},  1, 49791}
+    {{0x05d9ff39,0x39375746,0x43065522}, -1, 43846, 38, 1200},
+    {{0x05d9ff33,0x38305450,0x43235770},  1, 49791, 44, 1000}
 };
 
 static unsigned wheel_slot, blink_ms;
-static int direction, zero;
+static int direction, zero, kp, ki_q16;
 static volatile int target;
 static volatile unsigned timeout, fault, armed_trace;
 static int integral, duty;
@@ -44,6 +45,8 @@ void motor_init(void)
             wheel_slot = 3 + i * 3;
             direction = wheel[i].direction;
             zero = wheel[i].zero;
+            kp = wheel[i].kp;
+            ki_q16 = (wheel[i].ki * 65536 + 500) / 1000; /* Ki × 1 ms */
         }
     }
 
@@ -87,10 +90,14 @@ void motor_command(unsigned slot, int ref, unsigned flags)
 static int velocity_pi(int speed)
 {
     int error = target - speed;
-    int candidate = integral + error / 2;
+    /* 小误差快速消除静差，大阶跃每毫秒最多积累一个调制计数。 */
+    int delta = (int)(((int64_t)error * ki_q16) >> 16);
+    if (delta > 65536) delta = 65536;
+    if (delta < -65536) delta = -65536;
+    int candidate = integral + delta;
     if (candidate > MOD_LIMIT*65536) candidate = MOD_LIMIT*65536;
     if (candidate < -MOD_LIMIT*65536) candidate = -MOD_LIMIT*65536;
-    int u = 32*error + candidate;
+    int u = kp*error + candidate;
     if (u > MOD_LIMIT*65536) return MOD_LIMIT*256;
     if (u < -MOD_LIMIT*65536) return -MOD_LIMIT*256;
     integral = candidate;

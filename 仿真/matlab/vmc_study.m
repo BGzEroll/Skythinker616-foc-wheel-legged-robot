@@ -1,9 +1,10 @@
 function [S,T]=vmc_study(dataset)
 % 500 Hz CAN、1 kHz 轮速 PI。无参数时复现 v1.2.0 历史研究。
 if nargin==0,dataset="fast";end
-if dataset=="bus"
+if dataset=="bus" || dataset=="fine"
     [m,trace]=fit_fast(dataset);
     folder='12V'; tag='bus'; nominal=1;
+    if dataset=="fine",folder='精调'; tag='fine';end
     % 基准、半步长、延迟、两种增益偏差、旧速度和调制约束。
     cases=[repmat([m.maxU m.maxRef 1 1 10],5,1),...
         [1 .5 0; 1 .25 0; 2 .5 0; 1 .5 -.15; 1 .5 .15];...

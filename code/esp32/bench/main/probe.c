@@ -111,7 +111,7 @@ void app_main(void)
         if (!can_identity(ids[j],&u) || !can_describe(ids[j],DISCOVER,0,&d)) return;
         printf("S %d %u %u %u %u\n",j,d.app,d.slot,d.boot,d.version);
         if (!d.app || d.slot != 3+3*j || d.boot != 3) return;
-        if (d.version==1120) {
+        if (d.version==1154) {
             if (k!=-1) { measure_period(); return; }
             k=j;
         }

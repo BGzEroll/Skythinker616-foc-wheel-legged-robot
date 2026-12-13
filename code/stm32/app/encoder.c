@@ -1,6 +1,13 @@
 #include "stm32f103x6.h"
 #include "encoder.h"
 
+/* 二阶 PLL 的两个增益，时间单位为 ms，系数采用 Q12。 */
+enum {
+    PLL_BW = 450,
+    PLL_P = (2 * PLL_BW * 4096 + 500) / 1000,
+    PLL_I = (PLL_BW * PLL_BW * 4096 + 500000) / 1000000
+};
+
 static volatile uint8_t bytes[2];
 static volatile unsigned busy, published;
 static volatile Rotor rotor[2];
@@ -152,14 +159,14 @@ void DMA1_Channel7_IRQHandler(void)
         r.angle = raw << 12;
         r.rate = 0;
     } else {
-        /* 二阶 PLL，带宽参数 360 rad/s，按 DMA 实际间隔更新。 */
+        /* 按 DMA 实际间隔更新。 */
         int dt = (delta * 64 + 500) / 1000; /* ms, Q12 */
         int pred = r.angle + ((r.rate * dt) >> 12);
         int e = ((int)(raw << 12) - pred + (1<<23)) & 0xffffff;
         e -= 1<<23;
         int de = (int)(((int64_t)e * dt) >> 12);
-        r.angle = (pred + ((de * 2949) >> 12)) & 0xffffff;
-        r.rate = __SSAT(r.rate + ((de * 531) >> 12), 19);
+        r.angle = (pred + ((de * PLL_P) >> 12)) & 0xffffff;
+        r.rate = __SSAT(r.rate + ((de * PLL_I) >> 12), 19);
         if (delta > longest) longest = delta;
         if (jump) ++changed;
     }
