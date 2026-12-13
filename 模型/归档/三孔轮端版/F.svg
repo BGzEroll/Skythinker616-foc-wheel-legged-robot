@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="480" viewBox="0 0 960 480">
+<rect width="960" height="480" fill="#eff4f8"/>
+<style>text{font-family:"Noto Sans CJK SC";fill:#1a304a;font-size:22px}.dim{fill:#007d99;font-weight:bold;font-size:27px}</style>
+<text x="36" y="49" style="font-weight:bold;font-size:30px">F　轮电机输出面相邻两孔的中心距</text>
+<g transform="translate(236,268)">
+<circle r="184" fill="#171b22"/><circle r="176" fill="#2b303a"/>
+<circle r="44" fill="#aaafb5" stroke="#ebecf0" stroke-width="2"/><circle r="35" fill="#746f66"/><circle r="26" fill="#c6bda4"/><circle r="14" fill="#17191d"/>
+<circle cy="-64" r="10" stroke="#92969d" stroke-width="2" fill="#11151e"/>
+<g stroke="#47d5ee" fill="#11151e" stroke-width="2.5">
+<circle cx="-55.43" cy="32" r="10"/><circle cx="55.43" cy="32" r="10"/>
+<path d="M-69 32h27M42 32h27 M-55.43 18V125 M55.43 18V125" fill="none" stroke-width="1.8"/>
+<path d="M-55.43 106H55.43"/>
+</g>
+<path d="M-55.43 106l15 -6v12Z M55.43 106l-15 -6v12Z" fill="#47d5ee"/>
+<text x="0" y="143" text-anchor="middle" style="font-weight:bold;font-size:28px;fill:#55dbef">F</text>
+</g>
+<g transform="translate(456,121)">
+<text style="font-weight:bold">正对黑色端面，把一个小孔转到正上方</text>
+<text y="50">量下方两个蓝圈小孔的中心距。</text>
+<text y="89">中间的大轴套不用量。</text>
+<rect y="123" width="466" height="98" rx="12" fill="#dcebf2"/>
+<g transform="translate(54,173)" stroke="#076e87">
+<circle r="16" fill="white" stroke-width="2"/><circle cx="94" r="16" fill="white" stroke-width="2"/>
+<path d="M-16 0V-30 M78 0V-30 M-16 -24H78" fill="none" stroke-width="2"/>
+<circle cx="-16" r="3" fill="#008ca8"/><circle cx="78" r="3" fill="#008ca8"/>
+</g>
+<text x="190" y="164" style="font-size:20px">两孔一样大时，也可以</text>
+<text x="190" y="196" style="font-size:20px">从左孔左沿量到右孔左沿。</text>
+<text y="284" class="dim">当前三孔模型约 10.39 mm</text>
+<text y="324" style="fill:#50677f;font-size:19px">按节圆直径 12 mm、三孔均布推算</text>
+</g></svg>

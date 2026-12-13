@@ -1,0 +1,77 @@
+import FreeCAD as App, FreeCADGui as Gui
+from pathlib import Path
+import json, traceback, re, Mesh
+directory=Path(__file__).resolve().parent
+report=directory/'view.txt'
+def log(*s):
+    with report.open('a',encoding='utf8') as f:print(*s,file=f)
+def paint(o,h):
+    v=o.ViewObject
+    if o.TypeId=='Part::Feature':
+        v.DisplayMode='Shaded'
+        v.AngularDeflection=7.5
+        v.Deviation=0.16
+    if 'Lighting' in v.PropertiesList:
+        v.Lighting='Two side'
+    v.ShapeColor=tuple(int(h[i:i+2],16)/255 for i in (0,2,4))
+def snap(name,direction,h):
+    view=Gui.activeDocument().activeView()
+    up=App.Vector(0,0,1) if abs(direction[2])<.94 else App.Vector(0,1,0)
+    view.setCameraOrientation(App.Rotation(App.Vector(),up,App.Vector(*direction),'ZYX'))
+    view.fitAll()
+    Gui.updateGui()
+    view.setCamera(re.sub(r'\bheight\s+[\d.eE+-]+','height '+str(h),view.getCamera()))
+    Gui.updateGui()
+    view.saveImage(str(directory/(name+'.png')),1400,1080,'Current')
+    log(name,'OK')
+def extra(doc,filename,keys,transform,angle,height):
+    m=App.newDocument(filename)
+    m.Label=filename
+    for key in keys:
+        src=doc.getObject(key)
+        obj=m.addObject(src.TypeId,key)
+        obj.Label=src.Label
+        if src.TypeId=='Part::Feature':
+            obj.Shape=src.Shape
+        else:obj.Mesh=src.Mesh
+        obj.Placement=transform.multiply(src.getGlobalPlacement())
+        paint(obj,colors[key])
+    m.recompute()
+    snap(filename,angle,height)
+    if filename in ('WROOM','FOCNANO'):
+        snap(filename+'-back',(0.12,-.15,-1),height)
+        snap(filename,angle,height)
+    m.saveAs(str(directory/(filename+'.FCStd')))
+    App.closeDocument(m.Name)
+try:
+    report.write_text('',encoding='utf8')
+    colors=json.loads((directory/'colors.json').read_text())
+    Gui.activateWorkbench('PartWorkbench')
+    win=Gui.getMainWindow()
+    win.showMaximized()
+    win.raise_()
+    win.activateWindow()
+    doc=App.openDocument(str(directory/'geometry.FCStd'))
+    for o in doc.Objects:
+        if o.Name.startswith('Origin') or o.TypeId in ('App::Plane','App::Line'):
+            o.Visibility=False
+    for name,h in colors.items():paint(doc.getObject(name),h)
+    doc.recompute()
+    log('paint',len(colors))
+    for name,direction,h in [('side',(0,1,0),220),('front',(1,0,0),226),('bottom',(.25,1,-.65),296),('overview',(.69,1,.55),266)]:
+        snap(name,direction,h)
+    doc.saveAs(str(directory/'轮腿车-精细总装.FCStd'))
+    log('SAVE',doc.FileName)
+    for name,prefix in [('WROOM','MainBoard'),('FOCNANO','HipDriver')]:
+        keys=[k for k in colors if k.startswith(prefix) and not k[-1].isdigit()]
+        extra(doc,name,keys,doc.getObject(prefix).getGlobalPlacement().inverse(),(.24,-.48,1),53 if name=='WROOM' else 44)
+    for name,keys,h,y in [('GB4310',['HipBase','HipStator','HipShaft','HipSensor','HipRotor','HipRim','HipBell','HipCore'],68,48.3),
+                          ('M2804',['WheelMotor','WheelRotor','WheelShaft','MagnetSeat','RadialMagnet','WheelBearing','WheelCore','WheelMagnets'],49,95.05)]:
+        transform=App.Placement(App.Vector(-30 if name=='GB4310' else 0,-y,-doc.Pose.HipZ.Value if name=='GB4310' else -32.5),App.Rotation())
+        extra(doc,name,keys,transform,(.55,1,.42) if name=='GB4310' else (.55,-1,.42),h)
+    App.setActiveDocument(doc.Name)
+    Gui.updateGui()
+    win.grab().scaledToWidth(1350).save(str(directory/'desktop.png'))
+    log('完成',win.windowTitle(),App.ActiveDocument.FileName,App.ActiveDocument.Pose.HipZ)
+except Exception:
+    log(traceback.format_exc())

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="450" viewBox="0 0 960 450">
+<rect width="960" height="450" fill="#f5f8fc"/>
+<style>text{font-family:"Noto Sans CJK SC";fill:#1a304a;font-size:22px}.dim{fill:#007d99;font-weight:bold;font-size:28px}</style>
+<text x="40" y="52" style="font-weight:bold;font-size:30px">B　轮电机黑色外壳直径</text>
+<g transform="translate(162,100)">
+<rect x="192" y="70" width="90" height="110" fill="#909598"/>
+<g fill="#bc8a3c"><rect x="207" y="38" width="89" height="36" rx="4"/><rect x="207" y="176" width="89" height="36" rx="4"/></g>
+<rect x="246" y="4" width="14" height="242" rx="3" fill="#434742"/><rect x="260" y="99" width="11" height="52" fill="#202535"/>
+<rect x="259" y="218" width="27" height="32" rx="3" fill="#fffdf3" stroke="#b4ae9e"/>
+<rect x="0" y="0" width="100" height="250" rx="5" fill="#272c35"/><rect x="102" y="0" width="37" height="250" fill="#c74039"/><rect x="139" y="1" width="33" height="248" fill="#ffca3c"/>
+<rect x="172" y="38" width="35" height="36" fill="#bc8a3c"/><rect x="172" y="176" width="35" height="36" fill="#bc8a3c"/>
+<g transform="translate(-34,0)"><rect x="206" y="38" width="74" height="36" fill="#bc8a3c"/><rect x="206" y="176" width="74" height="36" fill="#bc8a3c"/><rect x="206" y="70" width="74" height="110" fill="#909598"/></g>
+<path d="M-56 0H92 M-56 250H92 M-39 0V250" stroke="#0090ac" stroke-width="3" fill="none"/>
+<path d="M-39 0l-7 19h14Z M-39 250l-7 -19h14Z" fill="#0090ac"/>
+<text x="-85" y="135" class="dim">B</text>
+<path d="M40 0h43 M40 250h43" stroke="#05c9df" stroke-width="7"/>
+</g>
+<text x="524" y="148" style="font-weight:bold">按第 3 张照片的方向放置</text>
+<text x="524" y="198">卡尺夹住黑色圆筒的上下两侧</text>
+<text x="524" y="236">避开端面倒角、红环和黄环。</text>
+<text x="524" y="303" class="dim">实测外径 34.5 mm</text>
+<text x="524" y="345" style="fill:#50677f">淘宝参考图为 34.5 mm</text>
+<text x="267" y="409" text-anchor="middle" style="fill:#50677f;font-size:19px">轮端侧视示意</text>
+</svg>

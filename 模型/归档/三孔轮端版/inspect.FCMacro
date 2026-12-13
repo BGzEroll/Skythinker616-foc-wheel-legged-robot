@@ -1,0 +1,81 @@
+import FreeCAD as App, FreeCADGui as Gui
+from pathlib import Path
+import json, traceback, re, Mesh
+directory=Path(__file__).resolve().parent
+report=directory/'view.txt'
+def log(*s):
+    with report.open('a',encoding='utf8') as f:print(*s,file=f)
+def paint(o,h):
+    v=o.ViewObject
+    if o.TypeId=='Part::Feature':
+        v.DisplayMode='Shaded'
+        v.AngularDeflection=7.5
+        v.Deviation=0.16
+    if 'Lighting' in v.PropertiesList:
+        v.Lighting='Two side'
+    v.ShapeColor=tuple(int(h[i:i+2],16)/255 for i in (0,2,4))
+def snap(name,direction,h):
+    view=Gui.activeDocument().activeView()
+    up=App.Vector(0,0,1) if abs(direction[2])<.94 else App.Vector(0,1,0)
+    view.setCameraOrientation(App.Rotation(App.Vector(),up,App.Vector(*direction),'ZYX'))
+    view.fitAll()
+    Gui.updateGui()
+    view.setCamera(re.sub(r'\bheight\s+[\d.eE+-]+','height '+str(h),view.getCamera()))
+    Gui.updateGui()
+    view.saveImage(str(directory/(name+'.png')),1400,1080,'Current')
+    log(name,'OK')
+def extra(doc,filename,keys,transform,angle,height):
+    m=App.newDocument(filename)
+    m.Label=filename
+    for key in keys:
+        src=doc.getObject(key)
+        obj=m.addObject(src.TypeId,key)
+        obj.Label=src.Label
+        if src.TypeId=='Part::Feature':
+            obj.Shape=src.Shape
+        else:obj.Mesh=src.Mesh
+        obj.Placement=transform.multiply(src.getGlobalPlacement())
+        paint(obj,colors[key])
+    m.recompute()
+    snap(filename,angle,height)
+    if filename=='WheelEnd':
+        snap('WheelBack',(0,-1,0),height)
+        snap('WheelOutput',(0,1,0),height)
+        snap('WheelSide',(1,0,0),height)
+        snap(filename,angle,height)
+    if filename=='LegVideo':
+        snap('LegStack',(1,0,0),202)
+        snap(filename,angle,height)
+    m.saveAs(str(directory/(filename+'.FCStd')))
+    App.closeDocument(m.Name)
+try:
+    report.write_text('',encoding='utf8')
+    colors=json.loads((directory/'colors.json').read_text())
+    Gui.activateWorkbench('PartWorkbench')
+    win=Gui.getMainWindow()
+    win.showMaximized()
+    win.raise_()
+    win.activateWindow()
+    doc=App.openDocument(str(directory/'geometry.FCStd'))
+    for o in doc.Objects:
+        if o.Name.startswith('Origin') or o.TypeId in ('App::Plane','App::Line'):
+            o.Visibility=False
+    for name,h in colors.items():paint(doc.getObject(name),h)
+    doc.recompute()
+    log('paint',len(colors))
+    for name,direction,h in [('side',(0,1,0),220),('front',(1,0,0),226),('bottom',(.25,1,-.65),296),('overview',(.69,1,.55),266)]:
+        snap(name,direction,h)
+    doc.saveAs(str(directory/'轮腿车-三孔轮端总装.FCStd'))
+    log('SAVE',doc.FileName)
+    keys=[obj.Name for obj in doc.Carrier.Group if obj.Name in colors]+['WheelRotor','WheelShaft','MagnetSeat','RadialMagnet','WheelMagnets']
+    center=(doc.OuterPosts.Shape.BoundBox.YMin+doc.WheelRotor.Shape.BoundBox.YMax)/2
+    transform=App.Placement(App.Vector(0,-center,0),App.Rotation()).multiply(doc.Carrier.Placement.inverse())
+    extra(doc,'WheelEnd',keys,transform,(.95,-.72,.3),47)
+    leg=['Shin','Shin001','Thigh001','Bolt001','Nut001','Bearing001','Bolt002','Nut002','Bearing002']
+    extra(doc,'LegVideo',leg+keys,App.Placement(),(.60,1,.32),184)
+    App.setActiveDocument(doc.Name)
+    Gui.updateGui()
+    win.grab().scaledToWidth(1350).save(str(directory/'desktop.png'))
+    log('完成',win.windowTitle(),App.ActiveDocument.FileName,App.ActiveDocument.Pose.HipZ)
+except Exception:
+    log(traceback.format_exc())

@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="450" viewBox="0 0 960 450">
+<rect width="960" height="450" fill="#eff4f8"/>
+<style>text{font-family:"Noto Sans CJK SC";fill:#1a304a;font-size:22px}.dim{fill:#007d99;font-weight:bold;font-size:27px}</style>
+<text x="36" y="48" style="font-weight:bold;font-size:30px">E　轮电机黑、红、黄三段总厚度</text>
+<g transform="translate(115,143)">
+<rect x="-43" y="95" width="50" height="23" rx="3" fill="#727b84"/>
+<rect x="-35" y="85" width="21" height="43" rx="4" fill="#939ca3"/>
+<rect x="-14" y="72" width="15" height="69" fill="#bec7cd"/>
+<g stroke="#8e9dab" stroke-width="2" fill="white">
+<rect x="49" y="6" width="43" height="201" rx="5"/>
+<path d="M5 6H38Q43 6 43 11V194L33 277H-8L0 194V11Q0 6 5 6Z"/></g>
+<g fill="#bc8a3c"><rect x="93" y="37" width="98" height="31" rx="2"/><rect x="93" y="151" width="98" height="31" rx="2"/></g>
+<rect x="130" y="10" width="13" height="194" fill="#424b46"/><rect x="119" y="81" width="11" height="53" fill="#222732"/>
+<rect x="180" y="0" width="28" height="216" fill="#ffca3c"/>
+<rect x="208" y="0" width="28" height="216" fill="#c74039"/>
+<rect x="237" y="0" width="76" height="216" rx="5" fill="#272c35"/>
+<path d="M180 -46V30 M313 -46V30 M180 -28H313" stroke="#008ca8" stroke-width="3" fill="none"/>
+<path d="M180 -28l15 -6v12Z M313 -28l-15 -6v12Z" fill="#008ca8"/>
+<text x="246.5" y="-42" text-anchor="middle" class="dim">E</text>
+<path d="M180 10V38 M313 10V38" stroke="#00bfd4" stroke-width="6"/></g>
+<text x="480" y="119" style="font-weight:bold">按视频开头的方向，电机朝右</text>
+<text x="480" y="173">左边贴黄环靠铜柱的平面</text>
+<text x="480" y="212">右边贴黑色电机的三孔平面</text>
+<text x="480" y="269">避开电线、铜柱和中心轴套。</text>
+<text x="480" y="335" class="dim">实测 E = 18.4 mm</text>
+<text x="480" y="377" style="fill:#50677f">只量黑、红、黄三段，不用拆板。</text>
+<text x="306" y="418" text-anchor="middle" style="fill:#50677f;font-size:18px">轮端侧视示意 · 不按比例</text>
+</svg>

@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="450" viewBox="0 0 960 450">
+<rect width="960" height="450" fill="#eff4f8"/>
+<style>text{font-family:"Noto Sans CJK SC";fill:#1a304a;font-size:22px}.dim{fill:#007d99;font-weight:bold;font-size:27px}</style>
+<text x="36" y="48" style="font-weight:bold;font-size:30px">C　两片白色小腿在轮端的总厚度</text>
+<g transform="translate(115,143)">
+<rect x="-43" y="95" width="50" height="23" rx="3" fill="#727b84"/>
+<rect x="-35" y="85" width="21" height="43" rx="4" fill="#939ca3"/>
+<rect x="-14" y="72" width="15" height="69" fill="#bec7cd"/>
+<g stroke="#8e9dab" stroke-width="2" fill="white">
+<rect x="49" y="6" width="43" height="201" rx="5"/>
+<path d="M5 6H38Q43 6 43 11V194L33 277H-8L0 194V11Q0 6 5 6Z"/></g>
+<g fill="#bc8a3c"><rect x="93" y="37" width="98" height="31" rx="2"/><rect x="93" y="151" width="98" height="31" rx="2"/></g>
+<rect x="130" y="10" width="13" height="194" fill="#424b46"/><rect x="119" y="81" width="11" height="53" fill="#222732"/>
+<rect x="180" y="0" width="28" height="216" fill="#ffca3c"/>
+<rect x="208" y="0" width="28" height="216" fill="#c74039"/>
+<rect x="237" y="0" width="76" height="216" rx="5" fill="#272c35"/>
+<path d="M0 -46V30 M92 -46V30 M0 -28H92" stroke="#008ca8" stroke-width="3" fill="none"/>
+<path d="M0 -28l15 -6v12Z M92 -28l-15 -6v12Z" fill="#008ca8"/>
+<text x="46" y="-42" text-anchor="middle" class="dim">C</text>
+<path d="M0 10V35 M92 10V35" stroke="#00bfd4" stroke-width="6"/></g>
+<text x="480" y="123" style="font-weight:bold">按视频开头的方向，电机朝右</text>
+<text x="480" y="176">夹住两片白色圆盘的外侧平面，</text>
+<text x="480" y="213">中间留缝也一起量，不要压紧。</text>
+<text x="480" y="268">避开左侧轴承、螺母和右侧铜柱。</text>
+<text x="480" y="334" class="dim">实测 C = 11.1 mm</text>
+<text x="480" y="379" style="fill:#50677f">按每片 5 mm 推算，间隙 1.1 mm</text>
+<text x="306" y="418" text-anchor="middle" style="fill:#50677f;font-size:18px">轮端侧视示意 · 不按比例</text>
+</svg>
