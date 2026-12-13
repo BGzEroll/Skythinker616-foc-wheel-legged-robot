@@ -1,0 +1,28 @@
+"""由 11 个刚体的局部惯量计算拖动后的整车全局质心和质心惯量。"""
+import FreeCAD as App
+import numpy as np
+from PySide import QtGui
+def current_mass(assembly):
+    rows=[]
+    for unit in assembly.Group:
+        if unit.TypeId!='App::Part':continue
+        pl=assembly.Placement*unit.Placement
+        R=np.array(pl.Rotation.toMatrix().A).reshape(4,4)[:3,:3]
+        J=np.zeros((3,3))
+        J[np.triu_indices(3)]=[getattr(unit,'I'+key+'_gmm2') for key in ('xx','xy','xz','yy','yz','zz')]
+        J=J+np.triu(J,1).T
+        rows.append((unit.Mass_g,np.array(list(pl.multVec(unit.Center_mm))),R@J@R.T))
+    total=sum(w for w,c,J in rows)
+    center=sum(w*c for w,c,J in rows)/total
+    inertia=np.zeros((3,3))
+    for w,c,J in rows:
+        d=c-center
+        inertia+=J+w*((d@d)*np.eye(3)-np.outer(d,d))
+    return total,center,inertia*1e-9
+def report():
+    m,c,t=current_mass(App.ActiveDocument.Assembly)
+    text='统计质量   %.2f g\n全局质心   (%.4f, %.4f, %.4f) mm\n\n全局坐标轴方向，绕质心的惯量矩阵 (kg·m²)\n'%(m,*c)
+    text+='\n'.join('    '.join('% .6e'%n for n in row) for row in t)
+    text+='\n\n基于已称重及估算分摊值，未计入未称量附件。'
+    QtGui.QMessageBox.information(None,'轮腿车 · 当前姿态',text)
+report()

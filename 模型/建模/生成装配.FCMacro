@@ -1,0 +1,28 @@
+"""选择旧的三孔轮端参数模型，生成可拖动装配及独立部件副本。"""
+import FreeCAD as App, FreeCADGui as Gui
+from PySide import QtGui
+from pathlib import Path
+import sys,re
+folder=Path(__file__).resolve().parent
+Gui.activateWorkbench('AssemblyWorkbench')
+sys.path.insert(0,str(folder))
+import mechanism,components,mass_data,split_parts
+def build():
+    path=QtGui.QFileDialog.getOpenFileName(None,'选择含 Pose 的三孔轮端总装','', 'FreeCAD (*.FCStd)')[0]
+    if not path:return
+    out=folder/'输出'
+    out.mkdir(exist_ok=True)
+    doc=App.openDocument(path)
+    assembly=mechanism.install(doc)
+    components.organize(doc)
+    assert assembly.solve()==0
+    mass_data.calculate(doc,out)
+    doc.recompute()
+    view=Gui.activeDocument().activeView()
+    view.setCameraOrientation(App.Rotation(App.Vector(),App.Vector(0,0,1),App.Vector(.72,1,.46),'ZYX'))
+    view.fitAll()
+    view.setCamera(re.sub(r'\bheight\s+[\d.eE+-]+','height 282',view.getCamera()))
+    doc.saveAs(str(out/'轮腿车.FCStd'))
+    split_parts.export(doc,out,print)
+    Gui.activeDocument().setEdit(assembly.Name)
+build()

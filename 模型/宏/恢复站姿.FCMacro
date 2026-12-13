@@ -1,0 +1,12 @@
+"""恢复出厂参考姿态，允许用 Ctrl+Z 撤销。"""
+import FreeCAD as App
+def reset_pose(doc):
+    doc.openTransaction('恢复站姿')
+    for unit in doc.Assembly.Group:
+        if unit.TypeId=='App::Part':
+            unit.Placement=unit.ReferencePose
+    doc.recompute()
+    doc.Assembly.solve()
+    doc.recompute()
+    doc.commitTransaction()
+reset_pose(App.ActiveDocument)
