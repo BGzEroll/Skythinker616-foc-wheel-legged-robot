@@ -5,7 +5,7 @@ import sys
 import zlib
 
 
-def encode(phase, travel, voltage, target=None, move=1000, hold=500, speed_limit=0, pitch=0, lock=False):
+def encode(phase, travel, voltage, target=None, move=1000, hold=500, speed_limit=None, pitch=0, lock=False):
     if not all(len(v) == 4 for v in (phase, travel, voltage)):
         raise ValueError("每组需提供四个关节的值")
     if not all(0 <= v <= 3.825 for v in voltage):
@@ -19,8 +19,12 @@ def encode(phase, travel, voltage, target=None, move=1000, hold=500, speed_limit
     else:
         values = [round(x * 65536 / 360) for x in travel]
         move = hold = 0
-    if speed_limit and (target is None or not 0 < speed_limit <= 2 or hold <= 150 or (any(voltage) and not all(voltage))):
-        raise ValueError("平衡试验需要四关节同时保持或全部禁驱动、超过 150 拍的保持时间和不超过 2 rad/s 的轮速限幅")
+    if speed_limit is None:
+        speed_limit = 40 if lock else 0
+    continuous = lock or not any(voltage)
+    max_speed = 40 if continuous else 2
+    if speed_limit and (target is None or not 0 < speed_limit <= max_speed or hold <= 150 or (any(voltage) and not all(voltage))):
+        raise ValueError(f"需要四关节同时保持或全部禁驱动、超过 150 拍的记录空间及不超过 {max_speed} rad/s 的轮速指令")
     if lock:
         if target is None or round(speed_limit*100) == 0 or min(voltage) < .015:
             raise ValueError("锁腿平衡需要四路励磁、参考计数和非零轮速限幅")
@@ -41,7 +45,7 @@ if __name__ == "__main__":
     parser.add_argument("--move", type=int, default=1000, help="收腿单程拍数")
     parser.add_argument("--hold", type=int, default=500, help="收腿保持拍数")
     parser.add_argument("--voltage", type=float, nargs=4, required=True, help="名义相电压幅值 V")
-    parser.add_argument("--speed-limit", type=float, default=0, help="保持时开启平衡，限速 rad/s，默认关轮")
+    parser.add_argument("--speed-limit", type=float, help="轮速指令范围 rad/s，--lock 默认 40，其他模式默认关轮")
     parser.add_argument("--pitch", type=float, default=0, help="平衡俯仰设定，度")
     parser.add_argument("--lock", action="store_true", help="锁住当前关节位置，按参考计数及对应相位换算励磁，持续双轮平衡")
     args = parser.parse_args()

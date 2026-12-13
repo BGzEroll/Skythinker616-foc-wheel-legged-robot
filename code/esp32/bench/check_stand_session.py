@@ -42,8 +42,10 @@ def replay(plan, manual_stop):
 
 if __name__ == "__main__":
     locked = encode([359, 209, 208, 174], [0]*4, [1.8]*4, [855, 3454, 509, 3690],
-                    hold=1800, speed_limit=2, pitch=2.25, lock=True)
+                    hold=1800, pitch=2.25, lock=True)
     assert locked[20:22] == bytes(2) and all(locked[16:20])
+    assert int.from_bytes(locked[24:26], "little") == 4000
+    assert int.from_bytes(plan[24:26], "little") == 100
     for packet in (plan, locked):
         replay(packet, False)
         replay(packet, True)

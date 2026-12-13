@@ -187,7 +187,8 @@ void app_main(void)
     bool wheels_only=p.speed_limit && !(p.amplitude[0]|p.amplitude[1]|p.amplitude[2]|p.amplitude[3]);
     bool locked=p.speed_limit && !p.move;
     bool continuous=wheels_only || locked;
-    if(p.speed_limit && (p.speed_limit>200 || p.hold<=150))return;
+    if(p.speed_limit && (!param_valid(P_VMAX,p.speed_limit) ||
+       (!continuous && p.speed_limit>200) || p.hold<=150))return;
     if(locked){
         cmd[0].sequence=cmd[1].sequence=0;
         if(!exchange(0,cmd,&idle,false) || idle.enabled || idle.valid!=15)return;
@@ -210,8 +211,9 @@ void app_main(void)
     const int signs[]={1,1}; /* 本机前推，两轮原始编码器均递增 */
     int centre[2]={0};
     int stopped=-1;
-    bool rear=false;
-    int start_pitch=0;
+    bool rear=false, rising=false;
+    float lift=0;
+    uint32_t stamp=0;
     float limit=p.speed_limit*.01f;
     unsigned last=esp_timer_get_time(),prev=0;
     int n=0,reason=0;
@@ -237,27 +239,35 @@ void app_main(void)
         balance_read(&a);
         r->pitch=lroundf(a.pitch*5729.578f);
         r->rate=lroundf(a.rate*5729.578f);
-        /* 后膝着地时仅作一次限程起身。进入直立区后不能再次触发。 */
-        if(locked && !i && r->pitch>=-5700 && r->pitch<=-5000 && abs(p.pitch)<=500){
-            rear=true;
-            start_pitch=r->pitch;
-        }
-        if(rear && i==first)start_pitch=r->pitch;
+        /* 仅允许从已测后膝支撑位置起身一次。回正后再倾倒不重启。 */
+        if(locked && i==0)
+            rear=r->pitch>=-5700 && r->pitch<=-5000 && abs(p.pitch)<=500;
         if(rear && r->pitch>=p.pitch-400)rear=false;
-        if(rear && (r->pitch<start_pitch-200 ||
-           (i>=first+75 && r->pitch<start_pitch+150) || i>=first+500)){
-            reason=10;
-            break;
+        if(rear && i==first)stamp=a.stamp;
+        if(rear && i>first && a.samples>IMU_ZERO){
+            /* 只有回落到起始角才视为重新着地，角速度瞬时过零可能是振动。 */
+            lift+=a.rate*((a.stamp-stamp)*1e-6f);
+            stamp=a.stamp;
+            if(a.rate>.1f)rising=true;
+            const Sample *prev_sample=log+(i-1)%total;
+            bool returned=rising && lift<=0 && a.rate<0;
+            bool at_speed=prev_sample->wheel[0]+prev_sample->wheel[1]<=-2*p.speed_limit;
+            if(prev_sample->ref==-(int)p.speed_limit && (returned || at_speed)){
+                printf("REAR %d %d %d %d %d %d %d\n",i,r->pitch,r->rate,prev_sample->wheel[0],
+                       prev_sample->wheel[1],at_speed,(int)lroundf(lift*5729.578f));
+                reason=10;
+                break;
+            }
         }
-        if(p.speed_limit && (a.samples<=IMU_ZERO || (!rear && abs(r->pitch-p.pitch)>400) ||
-           fabsf(a.roll)>.20f || fabsf(a.rate)>1.2f)){
+        bool fallen=continuous ? (r->pitch < (rear ? -5700 : -5000) || r->pitch>5000)
+                               : (abs(r->pitch-p.pitch)>400 || fabsf(a.rate)>1.2f);
+        if(p.speed_limit && (a.samples<=IMU_ZERO || fallen || fabsf(a.roll)>.20f)){
             if(!wheels_only){reason=8;break;}
             if(!reason)reason=8;
         }
         bool drive=p.speed_limit && !reason && i>=first &&
                    (continuous || i<first+p.hold-150);
         if(drive){
-            int max_travel=rear ? 160 : (continuous ? 600 : 140);
             const Sample *last_sample=log+(i-1)%total;
             for(int j=0;j<4;j++){
                 if(abs(offset(last_sample->angle[j+j/2],p.travel[j]))>16){
@@ -266,16 +276,15 @@ void app_main(void)
                     drive=false;
                 }
             }
-            if(i==first){
-                centre[0]=last_sample->angle[2];
-                centre[1]=last_sample->angle[5];
-            }
-            for(int j=0;j<2;j++){
-                if(abs(offset(last_sample->angle[2+3*j],centre[j]))>max_travel ||
-                   abs(last_sample->wheel[j])>300){
-                    reason=9;
-                    if(!wheels_only)goto stop;
-                    drive=false;
+            /* 只有收腿往返试验使用支架的行程和低速条件。 */
+            if(!continuous){
+                for(int j=0;j<2;j++){
+                    unsigned wheel=last_sample->angle[2+3*j];
+                    if(i==first)centre[j]=wheel;
+                    if(abs(offset(wheel,centre[j]))>140 || abs(last_sample->wheel[j])>300){
+                        reason=9;
+                        goto stop;
+                    }
                 }
             }
         }
