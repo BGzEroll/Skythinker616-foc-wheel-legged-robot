@@ -14,7 +14,7 @@ with (folder / "manual1_20Hz.csv").open() as f:
 plan = encode([0]*4, [0]*4, [0]*4, [856, 3454, 508, 3692], 1, 2800, 1, 2.25)
 
 
-def replay(manual_stop):
+def replay(plan, manual_stop):
     stream = iter([b"REA", b"DY 853 3448 3609 506 3698 2642\r\n"] +
                   [("T " + " ".join(row) + "\r\n").encode() for row in rows] +
                   [b""] * 20 + [b"ST", b"OP 60928 1 1\r\n", b"FINISH\r\n"])
@@ -41,6 +41,10 @@ def replay(manual_stop):
 
 
 if __name__ == "__main__":
-    replay(False)
-    replay(True)
-    print("PASS: manual1 视频中断不影响双轮心跳，手动停机只发送一次")
+    locked = encode([359, 209, 208, 174], [0]*4, [1.8]*4, [855, 3454, 509, 3690],
+                    hold=1800, speed_limit=2, pitch=2.25, lock=True)
+    assert locked[20:22] == bytes(2) and all(locked[16:20])
+    for packet in (plan, locked):
+        replay(packet, False)
+        replay(packet, True)
+    print("PASS: manual1 视频中断不影响双轮及锁腿平衡心跳，手动停机只发送一次")

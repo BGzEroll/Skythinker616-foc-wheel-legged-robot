@@ -6,6 +6,7 @@ import time
 def run(port, packet, trigger, stop, log, camera_ready):
     joints = any(packet[16:20])
     wheels = any(packet[24:26])
+    lock = wheels and packet[20:22] == b'\0\0'
     ready = sent = stopped = False
     tail = b""
     port.timeout = .045
@@ -34,8 +35,8 @@ def run(port, packet, trigger, stop, log, camera_ready):
             if b'\nT ' in incoming and chunk:
                 deadline = now + 90
             if now - heartbeat >= .045:
-                # 双轮闭环只依赖板上反馈，录像中断不参与运行中的停机判断。
-                if stop.exists() or (joints and not camera_ready()):
+                # 持续平衡只依赖板上反馈，录像中断不参与运行中的停机判断。
+                if stop.exists() or (joints and not lock and not camera_ready()):
                     port.write(b'S')
                     log.write(b'STOP_REQUEST\n')
                     stopped = True
