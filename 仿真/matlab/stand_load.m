@@ -13,8 +13,10 @@ if ~with_battery
     p.m(1)=p.m(1)-m;
 end
 fprintf('mass %.4f kg, each normal %.4f N\n',p.mass,p.mass*p.g/2)
-for L=[p.L .120 .123]
-    for x=[-.020 -.015 0 .015 .020]
+for L=[p.L .120 .123 .135 .140 .145 .148 .150 .151 .152]
+    offsets=0;
+    if L<=.123,offsets=[-.020 -.015 0 .015 .020];end
+    for x=offsets
         t=fzero(@(t) residual(p,L,x,t),[-.5 .5]);
         [~,tau]=residual(p,L,x,t);
         fprintf('L %.2f x %+5.1f mm pitch %+.3f deg torque %+7.4f %+7.4f %+7.4f %+7.4f Nm\n',...

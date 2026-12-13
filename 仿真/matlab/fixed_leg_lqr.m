@@ -3,8 +3,8 @@ function G=fixed_leg_lqr(out)
 if nargin==0,out=fullfile(fileparts(mfilename('fullpath')),'结果','固定腿');end
 if ~isfolder(out),mkdir(out);end
 p=spatial_params;
-L=[.084 p.L .123]; dt=.002;
-for i=1:3
+L=[.084 p.L .123 .145]; dt=.002;
+for i=1:numel(L)
     [T,q]=constraint(p,L(i),0);
     M=spatial_dynamics(q,zeros(12,1),p);
     M=T'*M*T;
@@ -27,15 +27,15 @@ for i=1:3
         fprintf('tau %.3f peak %.4f pitch3s %.6f\n',tau,peak,rad2deg(x(3)))
     end
 end
-% 包括边界外的钳位、三档节点和中间点，供 C 端逐列校验。
-grid=[.08 L(1) mean(L(1:2)) L(2) mean(L(2:3)) L(3) .13]';
-U=interp1(L,G,min(max(grid,L(1)),L(3)));
+% 包括边界外的钳位、四档节点和中间点，供 C 端逐列校验。
+grid=sort([.08 L (L(1:end-1)+L(2:end))/2 .15])';
+U=interp1(L,G,min(max(grid,L(1)),L(end)));
 writematrix([grid U],fullfile(out,'fixed_vectors.csv'));
 f=fopen(fullfile(out,'fixed_gains.h'),'wt');
 fprintf(f,'/* fixed_leg_lqr.m, 500 Hz, rad and rad/s */\n');
-fprintf(f,'static const float fixed_length[3]={%.9ef,%.9ef,%.9ef};\n',L);
-fprintf(f,'static const float fixed_gain[3][5]={\n');
-for i=1:3
+fprintf(f,'static const float fixed_length[]={');fprintf(f,'%.9ef,',L);fprintf(f,'};\n');
+fprintf(f,'static const float fixed_gain[][5]={\n');
+for i=1:numel(L)
     fprintf(f,'    {');fprintf(f,'%.9ef,',G(i,:));fprintf(f,'},\n');
 end
 fprintf(f,'};\n');fclose(f);

@@ -70,6 +70,6 @@ void balance_preview(Balance *b,const int *angles,const int *speeds,const int *s
         angle+=signs[j]*b->wheel_sum[j]*(3.14159265f/4096);
         speed+=signs[j]*speeds[i]*.005f;
     }
-    b->reference=fixed_lqr(.103720954f,angle,speed,b->pitch,b->rate,0);
+    b->reference=fixed_lqr(.145f,angle,speed,b->pitch,b->rate,0);
     b->evaluations++;
 }

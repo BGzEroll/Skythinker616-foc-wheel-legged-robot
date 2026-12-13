@@ -3,6 +3,7 @@
 
 typedef struct {
     unsigned id, samples, evaluations;
+    bool wheel_dirs;
     float pitch, rate, roll, accel_norm, bias, reference;
     int wheel_prev[2];
     int wheel_sum[2];

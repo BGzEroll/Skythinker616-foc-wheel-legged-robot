@@ -145,7 +145,8 @@ static void sample(void)
     memset(live.samples,0,sizeof live.samples);
     live.cycles = live.late = live.overrun = 0;
     balance_begin(&live.balance);
-    int signs[]={live.setup.saved[2].v[P_MECH_DIR],live.setup.saved[5].v[P_MECH_DIR]};
+    int signs[]={live.active[2].v[P_MECH_DIR],live.active[5].v[P_MECH_DIR]};
+    live.balance.wheel_dirs=signs[0] && signs[1];
     can_flush();
     int64_t start=esp_timer_get_time();
     period_start();

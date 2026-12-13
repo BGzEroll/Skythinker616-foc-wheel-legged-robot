@@ -35,6 +35,9 @@ static Params defaults(UID uid)
 bool matches_lqr(int slot, UID uid, const Params *p)
 {
     Params ref=defaults(uid);
+    /* 安装方向和机械零点不会改变单轮速度响应。 */
+    ref.v[P_MECH_DIR]=p->v[P_MECH_DIR];
+    ref.v[P_MECH_ZERO]=p->v[P_MECH_ZERO];
     return wheel_slot(slot) && uid_equal(uid,wheels[slot==6]) && !memcmp(&ref,p,sizeof ref);
 }
 
