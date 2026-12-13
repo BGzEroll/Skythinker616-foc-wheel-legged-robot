@@ -5,21 +5,40 @@ import sys
 import zlib
 
 
-def encode(phase, travel, voltage):
+def encode(phase, travel, voltage, target=None, move=1000, hold=500, speed_limit=0, pitch=0):
     if not all(len(v) == 4 for v in (phase, travel, voltage)):
         raise ValueError("每组需提供四个关节的值")
     if not all(0 <= v <= 3.825 for v in voltage):
         raise ValueError("幅值超出 12 V 供电下的试验范围")
-    frame = struct.pack("<4H4h4B", *(round(x * 65536 / 360) % 65536 for x in phase),
-                        *(round(x * 65536 / 360) for x in travel),
-                        *(round(v / .015) for v in voltage))
+    if target is not None:
+        if move <= 0:
+            raise ValueError("位置控制需要正的单程拍数")
+        if not all(0 <= v <= 4095 for v in target):
+            raise ValueError("目标必须是 0–4095 的 AS5600 计数")
+        values = target
+    else:
+        values = [round(x * 65536 / 360) for x in travel]
+        move = hold = 0
+    if speed_limit and (target is None or not 0 < speed_limit <= 2 or hold <= 150 or (any(voltage) and not all(voltage))):
+        raise ValueError("平衡试验需要四关节同时保持或全部禁驱动、超过 150 拍的保持时间和不超过 2 rad/s 的轮速限幅")
+    frame = struct.pack("<4H4h4B3Hh", *(round(x * 65536 / 360) % 65536 for x in phase),
+                        *values,
+                        *(round(v / .015) for v in voltage), move, hold,
+                        round(speed_limit*100), round(pitch*100))
     return frame + struct.pack("<I", zlib.crc32(frame))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--phase", type=float, nargs=4, required=True, help="起始磁场角，电角度")
-    parser.add_argument("--travel", type=float, nargs=4, default=[0]*4, help="磁场位移，电角度")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--travel", type=float, nargs=4, default=[0]*4, help="磁场位移，电角度")
+    mode.add_argument("--target", type=int, nargs=4, help="关节目标，AS5600 计数")
+    parser.add_argument("--move", type=int, default=1000, help="收腿单程拍数")
+    parser.add_argument("--hold", type=int, default=500, help="收腿保持拍数")
     parser.add_argument("--voltage", type=float, nargs=4, required=True, help="名义相电压幅值 V")
+    parser.add_argument("--speed-limit", type=float, default=0, help="保持时开启平衡，限速 rad/s，默认关轮")
+    parser.add_argument("--pitch", type=float, default=0, help="平衡俯仰设定，度")
     args = parser.parse_args()
-    sys.stdout.buffer.write(encode(args.phase, args.travel, args.voltage))
+    sys.stdout.buffer.write(encode(args.phase, args.travel, args.voltage, args.target, args.move, args.hold,
+                                   args.speed_limit, args.pitch))

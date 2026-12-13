@@ -5,11 +5,12 @@
 enum {
     STOP_ALL = 0, CONTROL_A = 0x080, CONTROL_B = 0x081,
     FEEDBACK_BASE = 0x110, SLOT_COUNT = 6, CONTROL_ENABLE = 1, WHEEL_SPEED = 2,
-    JOINT_FIELD = 0x40, MAX_IMAGE = 28664
+    JOINT_FIELD = 0x40, FIXED_BALANCE = JOINT_FIELD | WHEEL_SPEED | CONTROL_ENABLE,
+    MAX_IMAGE = 28664
 };
 
 typedef struct {
-    int16_t joint_mv[2];
+    uint16_t joint[2];  /* FIXED_BALANCE 高字节相位，低字节幅值，其他模式填零 */
     int16_t wheel;  /* WHEEL_SPEED 置位时为 0.01 rad/s */
     uint8_t sequence, flags;
 } ControlFrame;

@@ -1,5 +1,6 @@
-/* 支架辅助起立试验，ESP32 RAM 程序。车轮不驱动，四关节接受静止或缓移的磁场。 */
+/* 支架辅助起立试验，ESP32 RAM 程序。默认禁驱动车轮，仅在固定腿试验保持段可短时接管。 */
 #include <stdio.h>
+#include <math.h>
 #include <stdlib.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -17,14 +18,19 @@ typedef struct {
     uint16_t phase[4];
     int16_t travel[4];  /* 有符号电角位移，每圈 65536 */
     uint8_t amplitude[4];
+    uint16_t move, hold; /* 非零 move 时 travel 改为 AS5600 绝对目标，时间单位为拍 */
+    uint16_t speed_limit; /* 0.01 rad/s，零表示不开轮 */
+    int16_t pitch; /* 0.01° */
     uint32_t crc;
 } Plan;
+_Static_assert(sizeof(Plan)==32, "stand_plan.py frame size");
 
 typedef struct {
     unsigned us;
     uint16_t angle[6];
     int16_t speed[4];
     uint8_t enabled, valid;
+    int16_t wheel[2], pitch, rate, ref;
 } Sample;
 
 static bool identify(void)
@@ -35,26 +41,39 @@ static bool identify(void)
         DeviceInfo d;
         if(!can_identity(id,&uid)||!uid_equal(uid,expected[i])||
            !can_describe(id,DISCOVER,0,&d)||!d.app||d.slot!=i+1||
-           !(d.flags&PARAM_READY)||(!wheel_slot(i+1)&&d.version!=1186))return false;
+           !(d.flags&PARAM_READY)||d.version!=1187)return false;
     }
     return true;
 }
 
-static bool exchange(unsigned sequence,const JointFrame cmd[2],Sample *r)
+static bool exchange(unsigned sequence,const JointFrame cmd[2],Sample *r,bool drive)
 {
     r->enabled=r->valid=0;
     r->us=esp_timer_get_time();
-    if (!can_send(CONTROL_A,cmd,8)||!can_send(CONTROL_B,cmd+1,8)) return false;
+    if(drive){
+        for(int j=0;j<2;j++){
+            ControlFrame c={.sequence=sequence,.flags=FIXED_BALANCE,.wheel=r->ref};
+            for(int k=0;k<2;k++)
+                c.joint[k]=((cmd[j].phase[k]+128)&0xff00)|cmd[j].amplitude[k];
+            if(!can_send(j ? CONTROL_B : CONTROL_A,&c,8))return false;
+        }
+    }else if(!can_send(CONTROL_A,cmd,8)||!can_send(CONTROL_B,cmd+1,8))return false;
     unsigned mask=0;
     while(mask!=63) {
         Frame f;
         if (!can_receive(&f,2000) || (unsigned)esp_timer_get_time()-r->us>=2000) return false;
         unsigned i=f.id-FEEDBACK_BASE;
-        if (i>=6||f.len!=(wheel_slot(i+1)?4:8)||(f.data[1]>>4)!=(sequence&15)) continue;
+        if (i>=6||f.len!=(!drive&&wheel_slot(i+1)?4:8)||(f.data[1]>>4)!=(sequence&15)) continue;
         WheelFeedback fb={0};
         memcpy(&fb,f.data,f.len);
         r->angle[i]=fb.encoder.angle_seq&4095;
-        if(!wheel_slot(i+1)){
+        if(wheel_slot(i+1)){
+            r->wheel[i/3]=fb.encoder.speed_centi_rad_s;
+            if(drive){
+                if(wheel_status(fb.drive)&1)r->valid|=16u<<(i/3);
+                if(wheel_status(fb.drive)&128)r->enabled|=16u<<(i/3);
+            }
+        }else{
             unsigned j=i-i/3;
             r->speed[j]=fb.encoder.speed_centi_rad_s;
             if (wheel_status(fb.drive)&1) r->valid|=1u<<j;
@@ -79,7 +98,12 @@ static void angles(const Sample *r)
 static bool receive_plan(Plan *p)
 {
     unsigned n=0;
-    for(int k=0;k<500;k++){
+    for(int k=0;k<18000;k++){
+        if(k%10==0){
+            Attitude a;
+            balance_read(&a);
+            printf("IMU %u %d %d %d\n",a.samples,(int)(a.pitch*5729.58f),(int)(a.rate*5729.58f),(int)(a.bias[1]*5729.58f));
+        }
         while(n<sizeof *p && esp_rom_output_rx_one_char((uint8_t *)p+n)==0)n++;
         if(n==sizeof *p)return can_crc32(p,sizeof *p-4)==p->crc;
         vTaskDelay(10);
@@ -106,20 +130,49 @@ static unsigned command(const Plan *p,int i,JointFrame cmd[2])
     return mask;
 }
 
+/* 下垂转收腿，四板均已验证正电角对应编码器负方向。以磁场角给静态刚度，
+   位置误差补偿重力和摩擦。负载失步时不再继续推磁场。 */
+static bool fold(const Plan *p,int i,const Sample *origin,const Sample *r,
+                 int *trim,JointFrame cmd[2])
+{
+    int n=2*(RAMP+SETTLE+p->move)+p->hold;
+    int t=i<n/2 ? i : n-1-i;
+    int f=t-RAMP-SETTLE;
+    if(f<0)f=0;
+    if(f>p->move)f=p->move;
+    for(int j=0;j<4;j++){
+        int k=j+j/2;
+        int span=offset(p->travel[j],origin->angle[k]);
+        int step=span*f/p->move;
+        int actual=offset(r->angle[k],origin->angle[k]);
+        int error=step-actual;
+        if(abs(error)>65 || abs(span)>500)return false;
+        /* 14 极对。带载落后时按实测转角限住磁场超前量，避免越过力矩峰。 */
+        int advance=304*error+trim[j]+2*error;
+        if(advance>14000)advance=14000;
+        else if(advance< -14000)advance=-14000;
+        else trim[j]+=2*error;
+        JointFrame *c=&cmd[j/2];
+        c->phase[j%2]=p->phase[j]-224*actual-advance;
+        c->sequence=i;
+        c->amplitude[j%2]=p->amplitude[j]*(t<RAMP?t:RAMP)/RAMP;
+    }
+    return true;
+}
+
 void app_main(void)
 {
     can_init();
-    vTaskDelay(150);
+    balance_start();
+    vTaskDelay(400);
     can_send(STOP_ALL,NULL,0);
     vTaskDelay(25);
     if(!identify()){puts("IDENTITY");return;}
-    Sample *log=calloc(N,sizeof(Sample));
-    if(!log)return;
     JointFrame cmd[2]={{.flags=JOINT_FIELD},{.flags=JOINT_FIELD}};
     Sample idle={0},start={0};
     for(int k=0;k<60;k++){
         cmd[0].sequence=cmd[1].sequence=k;
-        if(!exchange(k,cmd,&idle)||idle.enabled||idle.valid!=15){puts("PREFLIGHT");return;}
+        if(!exchange(k,cmd,&idle,false)||idle.enabled||idle.valid!=15){puts("PREFLIGHT");return;}
         if(!k)start=idle;
         for(int j=0;j<6;j++)if(!wheel_slot(j+1)&&abs(offset(idle.angle[j],start.angle[j]))>20){
             puts("NOT STILL");return;
@@ -129,28 +182,110 @@ void app_main(void)
     printf("READY");angles(&idle);
     Plan p;
     if(!receive_plan(&p))return;
+    int total=p.move ? 2*(RAMP+SETTLE+p.move)+p.hold : N;
+    bool wheels_only=p.speed_limit && !(p.amplitude[0]|p.amplitude[1]|p.amplitude[2]|p.amplitude[3]);
+    /* 双轮单独运行时只限制日志深度，接管不按时间退出。 */
+    if(wheels_only)total=p.hold;
+    Sample *log=calloc(total,sizeof(Sample));
+    if(!log){puts("NO LOG");return;}
+    int trim[4]={0};
+    WheelHistory history={0};
+    Balance feedback={0};
+    int first=RAMP+SETTLE+p.move+150;
+    if(p.speed_limit && (!p.move||p.speed_limit>200||p.hold<=150))return;
+    const int signs[]={1,1}; /* 本机前推，两轮原始编码器均递增 */
+    int centre[2]={0};
+    int steady=0;
+    if(wheels_only)first=-1;
+    int stopped=-1;
+    float limit=p.speed_limit*.01f;
     unsigned last=esp_timer_get_time(),prev=0;
     int n=0,reason=0;
     TickType_t tick=xTaskGetTickCount();
-    for(int i=0;i<N;i++){
+    for(int i=0;i<total || (wheels_only && first>=0 && (stopped<0 || i<stopped+200));i++){
         uint8_t c;
         while(esp_rom_output_rx_one_char(&c)==0){
             if(c!='K'){reason=1;goto stop;}
             last=esp_timer_get_time();
         }
         if((unsigned)esp_timer_get_time()-last>250000){reason=2;break;}
-        unsigned mask=command(&p,i,cmd);
-        Sample *r=log+i;
-        if(!exchange(i,cmd,r)){reason=3;break;}
-        n++;
-        /* 四个 TIM2 不同步，每路反馈可能仍是前一拍。 */
-        if(r->valid!=15||((r->enabled^mask)&(r->enabled^prev))){reason=4;break;}
-        for(int j=0;j<4;j++){
-            int k=j+j/2;
-            if(abs(offset(r->angle[k],idle.angle[k]))>200||abs(r->speed[j])>900){
-                reason=5;goto stop;
+        unsigned mask=0;
+        if(wheels_only){
+            cmd[0].sequence=cmd[1].sequence=i;
+        }else if(p.move){
+            if(!fold(&p,i,&idle,i?log+i-1:&idle,trim,cmd)){reason=6;break;}
+            for(int j=0;j<4;j++)if(cmd[j/2].amplitude[j%2])mask|=1u<<j;
+        }else mask=command(&p,i,cmd);
+        Sample *r=log+i%total;
+        r->ref=0;
+        Attitude a;
+        balance_read(&a);
+        r->pitch=lroundf(a.pitch*5729.578f);
+        r->rate=lroundf(a.rate*5729.578f);
+        if(wheels_only && first<0 && !reason){
+            steady=(a.samples>IMU_ZERO && abs(r->pitch-p.pitch)<=180 && fabsf(a.rate)<.20f &&
+                    fabsf(a.roll)<.15f) ? steady+1 : 0;
+            if(steady>=30)first=i+1;
+        }
+        if(p.speed_limit && (!wheels_only || (first>=0 && i>=first)) && (a.samples<=IMU_ZERO || abs(r->pitch-p.pitch)>400 ||
+           fabsf(a.roll)>.20f || fabsf(a.rate)>1.2f)){
+            if(!wheels_only){reason=8;break;}
+            if(!reason)reason=8;
+        }
+        bool drive=p.speed_limit && !reason && first>=0 && i>=first &&
+                   (wheels_only || i<first+p.hold-150);
+        if(drive){
+            const Sample *last_sample=log+(i-1)%total;
+            for(int j=0;j<4;j++){
+                if(abs(offset(last_sample->angle[j+j/2],p.travel[j]))>16){
+                    reason=7;
+                    if(!wheels_only)goto stop;
+                    drive=false;
+                }
+            }
+            if(i==first){
+                centre[0]=last_sample->angle[2];
+                centre[1]=last_sample->angle[5];
+            }
+            for(int j=0;j<2;j++){
+                if(abs(offset(last_sample->angle[2+3*j],centre[j]))>(wheels_only?600:140) ||
+                   abs(last_sample->wheel[j])>300){
+                    reason=9;
+                    if(!wheels_only)goto stop;
+                    drive=false;
+                }
             }
         }
+        if(drive){
+            r->ref=lroundf(100*fminf(limit,fmaxf(-limit,feedback.reference)));
+            mask|=48;
+        }
+        if(wheels_only && reason && stopped<0)stopped=i;
+        if(!exchange(i,cmd,r,drive)){reason=3;break;}
+        n++;
+        /* 四个 TIM2 不同步，每路反馈可能仍是前一拍。 */
+        if(r->valid!=(drive?63:15)||((r->enabled^mask)&(r->enabled^prev))){reason=4;break;}
+        for(int j=0;j<4;j++){
+            int k=j+j/2;
+            if((!p.move && abs(offset(r->angle[k],idle.angle[k]))>32)||abs(r->speed[j])>250){
+                if(!wheels_only){reason=5;goto stop;}
+                if(!reason)reason=5;
+            }
+        }
+        if(p.speed_limit && !reason && (wheels_only || (i>=first-10 && i<first+p.hold-150))){
+            int angle[6]={[2]=r->angle[2],[5]=r->angle[5]};
+            int speed[6]={[2]=r->wheel[0],[5]=r->wheel[1]};
+            a.pitch-=p.pitch/5729.578f;
+            if(wheels_only && steady==1)history=(WheelHistory){0};
+            unsigned count=feedback.evaluations;
+            balance_step(&feedback,&history,r->us,&a,angle,speed,signs,r->ref*.01f);
+            if(first>=0 && i>=first-1 && feedback.evaluations==count){
+                reason=8;
+                if(!wheels_only)break;
+            }
+        }
+        if(wheels_only && i%25==0)
+            printf("T %d %d %d %d %d %d %d\n",i,r->pitch,r->rate,r->wheel[0],r->wheel[1],r->ref,reason);
         prev=mask;
         vTaskDelayUntil(&tick,2);
     }
@@ -159,13 +294,17 @@ stop:
     vTaskDelay(30);
     can_flush();
     command(&p,0,cmd);
-    bool ok=exchange(0,cmd,&idle)&&idle.enabled==0&&idle.valid==15;
+    bool ok=exchange(0,cmd,&idle,false)&&idle.enabled==0&&idle.valid==15;
+    if(wheels_only)printf("WINDOW %d %d\n",first,stopped);
     printf("STOP %d %d %d",n,ok,reason);angles(&idle);
-    for(int i=0;i<n;i++){
-        Sample *r=log+i;
-        printf("D %u %u %u",r->us-log[0].us,r->enabled,r->valid);
+    int begin=n>total ? n-total : 0;
+    for(int i=begin;i<n;i++){
+        Sample *r=log+i%total;
+        printf("D %u %u %u",r->us-log[begin%total].us,r->enabled,r->valid);
         for(int j=0;j<4;j++)printf(" %d",r->speed[j]);
         angles(r);
+        if(wheels_only || (i>=first-10 && i<first+p.hold-150))
+            printf("B %d %d %d %d %d %d\n",i,r->pitch,r->rate,r->wheel[0],r->wheel[1],r->ref);
         if(i%100==0)vTaskDelay(1);
     }
     puts("FINISH");

@@ -19,5 +19,5 @@ int main(void)
         n++;
     }
     printf("%d lengths, max absolute error %.8g\n",n,worst);
-    return n!=9 || worst>2e-5f;
+    return n!=11 || worst>2e-5f;
 }

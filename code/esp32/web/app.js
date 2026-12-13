@@ -72,9 +72,11 @@ function render(){
   }).join(''))
   $('timing').textContent=us?`已提交 ${cycles} 组 · 用时 ${(us/1000).toFixed(2)} ms · 平均 ${(cycles*1e6/us).toFixed(1)} Hz · 错序或迟到 ${state.late} 帧 · 定时超期 ${state.overrun} 次`:'尚未测试'
   const imu=state.balance
-  $('attitude').textContent=!cycles?'':imu?.id===104?
-    `MPU6050 · ${imu.samples} 次 · 轴向待核 · 俯仰 ${imu.pitch_deg.toFixed(2)}° · 横滚 ${imu.roll_deg.toFixed(2)}° · 145 mm 固定腿 LQR 预估 ${imu.preview_rad_s.toFixed(2)} rad/s（${imu.evaluations} 次，仅计算，未驱动${imu.wheel_dirs?'':'，轮向未标定'}）`:
-    'MPU6050 无有效数据，已停止预估'
+  $('attitude').textContent=imu?.id===104?
+    `MPU6050 · ${imu.imu_hz} Hz · 俯仰 ${imu.pitch_deg.toFixed(2)}° · 横滚 ${imu.roll_deg.toFixed(2)}° · 轴向待核`:
+    'MPU6050 无有效数据'
+  $('quaternion').textContent=imu?.id===104?`四元数 (w, x, y, z)　${imu.q.map(x=>x.toFixed(5)).join('　')}`:''
+  $('preview').textContent=cycles?`上次测试 · IMU ${imu.samples} 次 · 75 mm 固定腿 LQR ${imu.evaluations} 次 · ${imu.evaluations?imu.preview_rad_s.toFixed(2)+' rad/s':'无预估值'}（仅计算，未驱动${imu.wheel_dirs?'':'，轮向未标定'}）`:''
   html('feedback',slots.map((s,i)=>`<div class="slot"><b>S${i+1}　${names[i]}</b><p>${s.count} / 1000 次同周期反馈</p>
     <small>${s.count?`${(s.angle*360/4096).toFixed(2)}° · ${(s.speed/100).toFixed(2)} rad/s`:'—'}</small></div>`).join(''))
   html('results',results.map(upgradeResult).join(''))

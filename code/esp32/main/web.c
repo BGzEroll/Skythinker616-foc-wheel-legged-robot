@@ -44,11 +44,16 @@ static esp_err_t status(httpd_req_t *r)
                      v.app,v.slot,v.version,v.boot,d->conflict);
     }
     Balance *b=&s.balance;
+    Attitude imu;
+    balance_read(&imu);
     p += sprintf(p,"],\"balance\":{\"id\":%u,\"samples\":%u,\"evaluations\":%u,"
                  "\"pitch_deg\":%.3f,\"roll_deg\":%.3f,\"rate_dps\":%.3f,\"bias_dps\":%.3f,"
-                 "\"accel_g\":%.4f,\"preview_rad_s\":%.3f,\"wheel_dirs\":%d},",b->id,b->samples,b->evaluations,
-                 b->pitch*57.29578,b->roll*57.29578,b->rate*57.29578,b->bias*57.29578,
-                 b->accel_norm,b->reference,b->wheel_dirs);
+                 "\"accel_g\":%.4f,\"preview_rad_s\":%.3f,\"wheel_dirs\":%d,"
+                 "\"imu_hz\":%d,\"seq\":%u,\"stamp_us\":%lu,\"q\":[%.7f,%.7f,%.7f,%.7f]},",
+                 imu.samples?0x68u:0u,b->samples,b->evaluations,
+                 imu.pitch*57.29578,imu.roll*57.29578,imu.rate*57.29578,imu.bias[1]*57.29578,
+                 imu.accel_norm,b->reference,b->wheel_dirs,IMU_HZ,imu.samples,(unsigned long)imu.stamp,
+                 imu.q[0],imu.q[1],imu.q[2],imu.q[3]);
     p += sprintf(p,"\"late\":%u,\"overrun\":%u,",s.late,s.overrun);
     p += sprintf(p,"\"cycles\":%u,\"us\":%u,\"slots\":[",s.cycles,s.elapsed_us);
     for (int i=0;i<SLOT_COUNT;i++)

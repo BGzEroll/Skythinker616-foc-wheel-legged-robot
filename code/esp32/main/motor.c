@@ -144,17 +144,21 @@ static void sample(void)
 {
     memset(live.samples,0,sizeof live.samples);
     live.cycles = live.late = live.overrun = 0;
-    balance_begin(&live.balance);
+    live.balance=(Balance){0};
+    Attitude a;
+    WheelHistory history={0};
+    balance_read(&a);
+    unsigned first=a.samples;
     int signs[]={live.active[2].v[P_MECH_DIR],live.active[5].v[P_MECH_DIR]};
     live.balance.wheel_dirs=signs[0] && signs[1];
     can_flush();
     int64_t start=esp_timer_get_time();
     period_start();
     for (int i = 0; i < 1000; i++) {
+        uint32_t wheel_us=esp_timer_get_time();
         ControlFrame cmd = {.sequence = i,.flags=WHEEL_SPEED};
         if (!can_send(CONTROL_A,&cmd,8) || !can_send(CONTROL_B,&cmd,8)) break;
         live.cycles++;
-        balance_imu(&live.balance);
         unsigned wheels=0;
         if (!period_wait()) live.overrun++;
         Frame f;
@@ -169,7 +173,9 @@ static void sample(void)
             live.speed[slot] = fb.speed_centi_rad_s;
             if(wheel_slot(slot+1))wheels|=1u<<slot;
         }
-        if(wheels==0x24)balance_preview(&live.balance,live.angle,live.speed,signs);
+        balance_read(&a);
+        if(a.samples)live.balance.samples=a.samples-first;
+        if(wheels==0x24)balance_step(&live.balance,&history,wheel_us,&a,live.angle,live.speed,signs,0);
     }
     live.elapsed_us = esp_timer_get_time() - start;
     period_stop();
@@ -238,6 +244,7 @@ static void worker(void *arg)
 
 void motor_init(void)
 {
+    balance_start();
     lock = xSemaphoreCreateMutex();
     jobs = xQueueCreate(1,sizeof(Job));
     config_load(&live.setup);

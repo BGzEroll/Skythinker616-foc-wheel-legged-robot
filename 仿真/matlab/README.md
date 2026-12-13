@@ -4,7 +4,7 @@
 
 ## 支架试锁与固定腿 LQR
 
-用 `stand_repeat` 核对悬空保持重复性。用 `stand_load` 和 `stand_load(false)` 对照装电池和不装电池的静态负载。用 `fixed_leg_lqr` 复算三档反馈矩阵。实机记录见[支架试锁](支架试锁.md)。
+用 `stand_repeat` 核对悬空保持重复性。用 `stand_load` 和 `stand_load(false)` 对照装电池和不装电池的静态负载。用 `fixed_leg_lqr` 复算五档固定腿反馈矩阵和 75、84 mm 下的双速率时延。见[低姿态试验](低姿态试验.md)。实机记录见[支架试锁](支架试锁.md)。
 
 ## 主控管理与采集 v1.5.0
 
