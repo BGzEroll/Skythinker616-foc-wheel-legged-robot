@@ -4,6 +4,7 @@
 #include "boot_interface.h"
 
 static unsigned address, slot;
+static uint32_t control_a;
 static unsigned seq_a = 256;  /* 0..255 是有效序号。 */
 
 bool can_init(void)
@@ -32,6 +33,7 @@ static void management(unsigned cmd, unsigned len, uint8_t value)
         return;
     case ASSIGN_SLOT:
         if (len != 1 || value > SLOT_COUNT) return;
+        motor_stop();
         slot = value;
         seq_a = 256;
         break;
@@ -54,7 +56,8 @@ void can_poll(void)
     if (!(CAN1->RF0R & CAN_RF0R_FMP0)) return;
     CAN_FIFOMailBox_TypeDef *rx = &CAN1->sFIFOMailBox[0];
     unsigned id = rx->RIR, len = rx->RDTR & 15;
-    uint8_t value = rx->RDLR, seq = rx->RDHR >> 16;
+    uint32_t control = rx->RDHR;
+    uint8_t value = rx->RDLR, seq = control >> 16;
     CAN1->RF0R = CAN_RF0R_RFOM0;
     if (id & CAN_RI0R_IDE) {
         management(id >> 27, len, value);
@@ -63,13 +66,17 @@ void can_poll(void)
         seq_a = 256;
     } else if (slot && len == 8) {
         if ((id >> 21) == CONTROL_A) {
+            control_a = control;
             seq_a = seq;
         } else if (seq == seq_a) {
             seq_a = 256;
-            FeedbackFrame f;
-            if (motor_feedback(seq, &f)) {
-                uint32_t data = f.angle_seq | ((uint32_t)(uint16_t)f.speed_centi_rad_s << 16);
-                transmit((FEEDBACK_BASE + slot - 1) << 21, data, 0, 4);
+            if (slot <= 3) control = control_a;
+            unsigned flags = control >> 24;
+            motor_command(slot, (int16_t)control, flags);
+            union { WheelFeedback feedback; uint32_t words[2]; } f;
+            if (motor_feedback(seq, &f.feedback)) {
+                bool extended = (slot == 3 || slot == 6) && (flags & WHEEL_SPEED);
+                transmit((FEEDBACK_BASE + slot - 1) << 21, f.words[0], f.words[1], extended ? 8 : 4);
             }
         }
     }

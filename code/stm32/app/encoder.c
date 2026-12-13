@@ -37,10 +37,11 @@ static int read8(int last)
     return v;
 }
 
-int encoder_angle(void)
+int encoder_angle(uint8_t *status)
 {
-    start(); write8(0x6c); write8(0x0c);
+    start(); write8(0x6c); write8(0x0b);
     start(); write8(0x6d);
+    *status = read8(0);
     int hi = read8(0);
     int lo = read8(1);
     line(SDA, 0); line(SCL, 1); line(SDA, 1);

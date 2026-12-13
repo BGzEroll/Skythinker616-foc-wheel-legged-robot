@@ -11,10 +11,17 @@ for i=1:n
 end
 [M,~,B]=spatial_dynamics(q,v,p);
 D=[zeros(9,6);M\B];
-S=c2d(ss(A,D,eye(n),zeros(n,6)),p.sample);
+
 % 平移、姿态、两侧轮轴位置和全部速度的权重。横向位置无直接驱动。
 w=[6 27 5 6 3 32 24 32 24 1.7 .1 .9 .13 .12 .12 .6 .55 .003 .6 .55 .003];
-[K,~,poles]=dlqr(S.A,S.B,diag(w.^2),diag([1 1 12 1 1 12]));
+if isfield(p,'wheel')
+    [Ad,Bd,Q,R]=wheel_augmented(A,D,B,w,p.wheel);
+    tau([3 6])=0;
+    [K,~,poles]=dlqr(Ad,Bd,Q,R);
+else
+    S=c2d(ss(A,D,eye(n),zeros(n,6)),p.sample);
+    [K,~,poles]=dlqr(S.A,S.B,diag(w.^2),diag([1 1 12 1 1 12]));
+end
 g=struct('K',K,'q',q,'tau',tau,'ids',ids,'rho',max(abs(poles)));
 end
 function y=rate(x,t,p,ids)

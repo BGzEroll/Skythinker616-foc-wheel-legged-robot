@@ -1,4 +1,4 @@
-function [S,metrics]=spatial_report(S,tag)
+function [S,metrics]=spatial_report(S,tag,out)
 % 保存每个积分步的轨迹。每 5 ms 计算一次用于回放的齐次变换。
 t=S.t; p=S.p; q=S.q;
 N=S.left(:,5)+S.right(:,5); gap=min(S.left(:,4),S.right(:,4));
@@ -42,7 +42,8 @@ metrics=table(t(2)*1000,min(beam)*1000,min(side)*1000,max(abs(q(road,8)-q(road,1
 disp(metrics)
 assert(all(isfinite([S.q S.v]),'all') && all(abs(S.tau)<=p.limit','all'))
 assert(min(beam)>0 && min(side)>0 && peak>0 && abs(2*fit(1)+p.g)<.1)
-tag=fullfile(fileparts(mfilename('fullpath')),'结果','三维',tag);
+if nargin<3,out=fullfile(fileparts(mfilename('fullpath')),'结果','三维');end
+tag=fullfile(out,tag);
 writetable(metrics,[tag '_metrics.csv'])
 X=array2table([t q S.v S.tau S.left S.right S.target S.xRef S.speed],...
    'VariableNames',{'t','x','y','z','roll','pitch','yaw','uL','dL','spinL','uR','dR','spinR',...

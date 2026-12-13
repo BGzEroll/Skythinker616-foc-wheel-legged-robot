@@ -14,6 +14,7 @@ static SemaphoreHandle_t tx_ready;
 static bool receive(twai_node_handle_t handle, const twai_rx_done_event_data_t *e, void *ctx)
 {
     Frame f;
+    f.stamp = (unsigned)esp_timer_get_time();
     twai_frame_t t = {.buffer = f.data, .buffer_len = 8};
     BaseType_t wake = pdFALSE;
     if (twai_node_receive_from_isr(handle, &t) == ESP_OK && !t.header.rtr) {

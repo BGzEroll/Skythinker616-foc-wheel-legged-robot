@@ -1,7 +1,7 @@
 #pragma once
 #include "hub.h"
 
-typedef struct { unsigned id, len; uint8_t data[8]; } Frame;
+typedef struct { unsigned id, len, stamp; uint8_t data[8]; } Frame;
 
 void can_init(void);
 void can_flush(void);
