@@ -7,6 +7,8 @@ static unsigned drive_slot, blink_ms;
 static int direction, zero, kp, ki_q16, delta_max, i_max, u_max, v_max, phase_scale;
 static unsigned lead_cycles;
 static volatile int target;
+static volatile uint32_t field;
+static unsigned field_limit;
 static volatile unsigned timeout, fault, armed_trace;
 static int integral, duty;
 static volatile WheelFeedback feedback;
@@ -47,7 +49,7 @@ void motor_init(void)
 
 int motor_busy(void) { return timeout != 0; }
 
-/* CAN 只在停机时切换整组参数。方向 0 表示未标定，关节只测角。 */
+/* 关节固定磁场直接使用下发的电角度，不依赖转子零偏。 */
 void motor_config(unsigned slot, const Params *p)
 {
     motor_stop();
@@ -55,7 +57,12 @@ void motor_config(unsigned slot, const Params *p)
     if (!p) return;
     const int32_t *v=p->v;
     encoder_configure(v[P_PLL],v[P_SF],v[P_FTH]);
-    if (!wheel_slot(slot) || !v[P_DIR]) return;
+    if (!wheel_slot(slot)) {
+        field_limit=v[P_UMAX];
+        GPIOA->CRL = (GPIOA->CRL & ~0xfffu) | 0xaaa;
+        return;
+    }
+    if (!v[P_DIR]) return;
     direction=v[P_DIR]; zero=v[P_ZERO]; phase_scale=v[P_POLES]*16;
     kp=v[P_KP]; ki_q16=(v[P_KI]*65536+500)/1000;
     delta_max=(v[P_DELTA]*65536+500)/1000;
@@ -67,9 +74,25 @@ void motor_config(unsigned slot, const Params *p)
 
 void motor_identify(void) { blink_ms = 3000; }
 
+void motor_field(uint16_t phase, uint8_t amplitude)
+{
+    unsigned counts=2u*amplitude;
+    if (!counts || counts>field_limit || !encoder_configured()) {
+        motor_stop();
+        fault=counts!=0;
+        return;
+    }
+    if (fault) return;
+    field=(counts<<16)|phase;
+    timeout=240;
+}
+
 void motor_command(unsigned slot, int ref, unsigned flags)
 {
-    if (!drive_slot || !encoder_configured()) return;
+    if (!drive_slot || !encoder_configured()) {
+        motor_stop();
+        return;
+    }
     if (slot != drive_slot || flags != (CONTROL_ENABLE | WHEEL_SPEED) ||
         ref < -v_max || ref > v_max) {
         motor_stop();
@@ -114,7 +137,8 @@ void TIM2_IRQHandler(void)
     unsigned age = start - r.stamp;
     int speed = (int)(((int64_t)r.rate * 25133) >> 10);
     int ok = r.stamp && age < 32000;
-    if (timeout && (!ok || speed > 50*65536 || speed < -50*65536 || !--timeout)) {
+    int speed_limit=(drive_slot ? 50 : 12)*65536;
+    if (timeout && (!ok || speed > speed_limit || speed < -speed_limit || !--timeout)) {
         fault = 1;
         motor_stop();
     }
@@ -125,8 +149,8 @@ void TIM2_IRQHandler(void)
             --blink_ms;
             GPIOB->BSRR = (blink_ms / 125) % 2 ? 1u << 15 : 1u << 31;
         }
-        duty = enabled ? velocity_pi(speed) : 0;
-        if (enabled) {
+        if (drive_slot) duty = enabled ? velocity_pi(speed) : 0;
+        if (enabled && drive_slot) {
             ++pi_count;
             if (duty > peak_pos) peak_pos = duty;
             if (duty < peak_neg) peak_neg = duty;
@@ -138,6 +162,11 @@ void TIM2_IRQHandler(void)
     int horizon = ok ? (int)((age + lead_cycles)*64/1000) : 0;
     int angle = r.angle + ((r.rate*horizon) >> 12);
     unsigned phase = direction * ((((int64_t)angle * phase_scale) >> 12) + 16384) - zero;
+    if (!drive_slot) {
+        uint32_t v=field;
+        phase=(uint16_t)v;
+        duty=enabled ? (int)(v>>16)*256 : 0;
+    }
     modulate(phase, duty);
     if (enabled) GPIOA->BSRR = GPIO_BSRR_BS3;
     unsigned elapsed = DWT->CYCCNT - start;

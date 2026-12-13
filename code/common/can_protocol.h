@@ -5,7 +5,7 @@
 enum {
     STOP_ALL = 0, CONTROL_A = 0x080, CONTROL_B = 0x081,
     FEEDBACK_BASE = 0x110, SLOT_COUNT = 6, CONTROL_ENABLE = 1, WHEEL_SPEED = 2,
-    MAX_IMAGE = 28664
+    JOINT_FIELD = 0x40, MAX_IMAGE = 28664
 };
 
 typedef struct {
@@ -13,6 +13,14 @@ typedef struct {
     int16_t wheel;  /* WHEEL_SPEED 置位时为 0.01 rad/s */
     uint8_t sequence, flags;
 } ControlFrame;
+
+/* 仅用于支架试验。A/B 两帧分别为左/右，前关节在前，车轮保持关闭。 */
+typedef struct {
+    uint16_t phase[2];       /* 65536 计数/电周期 */
+    uint8_t amplitude[2];    /* 每单位 2 个 PWM 计数，零为关闭 */
+    uint8_t sequence, flags;
+} JointFrame;
+_Static_assert(sizeof(JointFrame)==8,"CAN joint field frame");
 
 typedef struct {
     uint16_t angle_seq;

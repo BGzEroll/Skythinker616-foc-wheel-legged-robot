@@ -1,4 +1,4 @@
-APP_VERSION ?= 1.5.0
+APP_VERSION ?= 1.5.2
 # 主版本 6 位，次版本和修订号各 5 位。零留给引导模式。
 VERSION_CODE := $(shell echo '$(APP_VERSION)' | awk -F. '\
     /^[0-9]+\.[0-9]+\.[0-9]+$$/ && $$1 < 64 && $$2 < 32 && $$3 < 32 \

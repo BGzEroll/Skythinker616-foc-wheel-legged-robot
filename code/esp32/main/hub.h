@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include <string.h>
 #include "params.h"
+#include "balance.h"
 
 typedef struct { uint32_t word[3]; } UID;
 typedef struct {
@@ -44,6 +45,7 @@ typedef struct {
     Result result[SLOT_COUNT];
     unsigned scans, samples[SLOT_COUNT], cycles, elapsed_us, late, overrun;
     int angle[SLOT_COUNT], speed[SLOT_COUNT];
+    Balance balance;
     const char *message;
     bool busy;
 } Status;

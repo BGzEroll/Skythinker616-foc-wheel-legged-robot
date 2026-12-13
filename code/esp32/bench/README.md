@@ -41,3 +41,22 @@ HUB 为包含 http 协议的主控地址。槽 3 左轮、6 右轮。sweep 阶�
 gcc -I../main -Wall -Wextra -Werror -O2 check_lqr.c ../main/wheel_lqr.c -lm -o /tmp/check_lqr
 /tmp/check_lqr < ../../../仿真/matlab/结果/精调/lqr_vectors.csv
 ```
+
+## 支架试锁
+
+在本目录用 `idf.py -B build-stand -DSTAND_BENCH=ON build` 生成独立 RAM 镜像。该程序仅适用于 [stand.c](main/stand.c) 中的六个 UID 和绑定，关节 v1.5.2，车轮禁驱动。先用管理页临时设置关节 SF=0 和本次幅值上限。重新启动管理应用后核对参数已恢复。
+
+加载 RAM 程序后，程序发停机帧，核对六板，完成 60 次零输出交换才打印 READY 和六轴原始角度。串口 115200，在 5 秒内发 [stand_plan.py](stand_plan.py) 生成的 24 字节二进制计划。按 S1、S2、S4、S5 排列四路绝对电角、相对电角位移、幅值，最后为 CRC32。可用下列命令生成无输出预检包。
+
+```sh
+python3 stand_plan.py --phase 0 0 0 0 --voltage 0 0 0 0 > dry.bin
+```
+
+PC 每 45 ms 发一个 ASCII K，超时 250 ms 或收到其他字符会中止。每 2 ms 交换一次，0.4 s 加力、0.3 s 稳定、0.6 s 移动磁场、0.6 s 保持，再反向执行至释放。相对起点超过 200 个编码器计数、关节速度超过 9 rad/s、超期或反馈异常会退出。STOP 依次给出拍数、关节关闭回读是否成功、退出原因、六轴原始角度。原因 0 正常，1 主机中断，2 心跳超时，3 交换失败，4 状态异常，5 运动越界。随后输出 D 行和 FINISH。时序和数据列见[支架试锁](../../../仿真/matlab/支架试锁.md)。
+
+在 MATLAB 运行 `fixed_leg_lqr` 后，校验三档节点、区间内插值和越界钳位。
+
+```sh
+gcc -I../main -Wall -Wextra -Werror -O2 check_fixed.c ../main/fixed_lqr.c -lm -o /tmp/check_fixed
+/tmp/check_fixed < ../../../仿真/matlab/结果/固定腿/fixed_vectors.csv
+```

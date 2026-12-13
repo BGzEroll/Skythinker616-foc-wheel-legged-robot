@@ -43,7 +43,14 @@ static esp_err_t status(httpd_req_t *r)
                      i ? "," : "",WORDS(d->uid),device_address(&d->uid),
                      v.app,v.slot,v.version,v.boot,d->conflict);
     }
-    p += sprintf(p,"],\"late\":%u,\"overrun\":%u,",s.late,s.overrun);
+    Balance *b=&s.balance;
+    p += sprintf(p,"],\"balance\":{\"id\":%u,\"samples\":%u,\"evaluations\":%u,"
+                 "\"pitch_deg\":%.3f,\"roll_deg\":%.3f,\"rate_dps\":%.3f,\"bias_dps\":%.3f,"
+                 "\"accel_g\":%.4f,\"preview_rad_s\":%.3f,\"wheel_dirs\":%d},",b->id,b->samples,b->evaluations,
+                 b->pitch*57.29578,b->roll*57.29578,b->rate*57.29578,b->bias*57.29578,
+                 b->accel_norm,b->reference,
+                 !!s.setup.saved[2].v[P_MECH_DIR] && !!s.setup.saved[5].v[P_MECH_DIR]);
+    p += sprintf(p,"\"late\":%u,\"overrun\":%u,",s.late,s.overrun);
     p += sprintf(p,"\"cycles\":%u,\"us\":%u,\"slots\":[",s.cycles,s.elapsed_us);
     for (int i=0;i<SLOT_COUNT;i++)
         p += sprintf(p,"%s{\"uid\":\"" UID_FMT "\",\"count\":%u,\"angle\":%d,\"speed\":%d}",

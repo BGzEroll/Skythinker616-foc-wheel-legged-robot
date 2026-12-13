@@ -38,7 +38,7 @@ static void parameters(uint32_t low, uint32_t high)
     reply(address,PARAM_REPLY,packet.w[0],packet.w[1],8);
 }
 
-static uint32_t control_a;
+static uint32_t control_a, joints_a;
 static unsigned seq_a = 256;  /* 0..255 是有效序号。 */
 
 bool can_init(void)
@@ -113,15 +113,23 @@ void USB_LP_CAN1_RX0_IRQHandler(void)
     } else if (slot && len == 8) {
         if ((id >> 21) == CONTROL_A) {
             control_a = control;
+            joints_a = value;
             seq_a = seq;
         } else if (seq == seq_a) {
             seq_a = 256;
-            if (slot <= 3) control = control_a;
+            if (slot <= 3) {
+                control = control_a;
+                value = joints_a;
+            }
             unsigned flags = control >> 24;
-            motor_command(slot, (int16_t)control, flags);
+            bool field = flags == JOINT_FIELD && !wheel_slot(slot);
+            if (field && configured) {
+                unsigned index = (slot-1)%3;
+                motor_field(value >> (16*index), control >> (8*index));
+            } else motor_command(slot, (int16_t)control, flags);
             union { WheelFeedback feedback; uint32_t words[2]; } f;
             if (motor_feedback(seq, &f.feedback)) {
-                bool extended = (slot == 3 || slot == 6) && (flags & WHEEL_SPEED);
+                bool extended = field || (wheel_slot(slot) && (flags & WHEEL_SPEED));
                 transmit((FEEDBACK_BASE + slot - 1) << 21, f.words[0], f.words[1], extended ? 8 : 4);
             }
         }

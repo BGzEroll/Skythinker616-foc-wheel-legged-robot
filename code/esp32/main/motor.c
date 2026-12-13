@@ -144,6 +144,8 @@ static void sample(void)
 {
     memset(live.samples,0,sizeof live.samples);
     live.cycles = live.late = live.overrun = 0;
+    balance_begin(&live.balance);
+    int signs[]={live.setup.saved[2].v[P_MECH_DIR],live.setup.saved[5].v[P_MECH_DIR]};
     can_flush();
     int64_t start=esp_timer_get_time();
     period_start();
@@ -151,6 +153,8 @@ static void sample(void)
         ControlFrame cmd = {.sequence = i,.flags=WHEEL_SPEED};
         if (!can_send(CONTROL_A,&cmd,8) || !can_send(CONTROL_B,&cmd,8)) break;
         live.cycles++;
+        balance_imu(&live.balance);
+        unsigned wheels=0;
         if (!period_wait()) live.overrun++;
         Frame f;
         while (can_receive(&f, 0)) {
@@ -162,7 +166,9 @@ static void sample(void)
             live.samples[slot]++;
             live.angle[slot] = fb.angle_seq & 4095;
             live.speed[slot] = fb.speed_centi_rad_s;
+            if(wheel_slot(slot+1))wheels|=1u<<slot;
         }
+        if(wheels==0x24)balance_preview(&live.balance,live.angle,live.speed,signs);
     }
     live.elapsed_us = esp_timer_get_time() - start;
     period_stop();

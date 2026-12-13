@@ -2,6 +2,10 @@
 
 将 MATLAB 当前文件夹设为 `仿真/matlab`。已在 R2025b 验证。回放已有结果只需 MATLAB，重新求解三维模型还需 Control System Toolbox。
 
+## 支架试锁与固定腿 LQR
+
+用 `stand_load` 和 `stand_load(false)` 对照装电池和不装电池的静态负载。用 `fixed_leg_lqr` 复算三档反馈矩阵。实机记录见[支架试锁](支架试锁.md)。
+
 ## 主控管理与采集 v1.5.0
 
 用 `hub_params` 读取 ESP32 快照，或用 `[S,m]=hub_study();` 从双轮实测重新辨识并仿真。见[主控调参](主控调参.md)。
