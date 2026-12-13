@@ -154,6 +154,8 @@ $('update').onclick=()=>{
 let ws, last=0, polling=false
 function update(s){
   const done=state.busy&&!s.busy
+  // 扫描应答顺序不固定，绑定和解绑也不应改变设备行的位置。
+  s.devices.sort((a,b)=>a.id.localeCompare(b.id)||a.uid.localeCompare(b.uid))
   last=Date.now();state=s;online=true;render()
   if(done && $('settings').classList.contains('active'))loadParams()
 }
