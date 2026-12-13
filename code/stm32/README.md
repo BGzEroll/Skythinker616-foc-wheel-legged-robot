@@ -2,17 +2,26 @@
 
 当前台架使用管理修改版，PA3 低电平关闭 DRV8313，PB15 为识别灯，PB6 / PB7 读取 AS5600。CAN1 使用 PA11 和 PA12，HSI 经 PLL 到 64 MHz，APB1 为 32 MHz，CAN 速率 1 Mbit/s。所有同型号小板共用同一个引导和应用，无需逐块编译节点号。
 
-## 编译和安装
+## 目录与构建
 
-引导程序在 `bootloader/iap.c`，应用在 `app/app.c`。两者共用本目录的启动代码、链接脚本、板级定义和引导入口。
+- [bootloader/](bootloader/) 是完整的 CAN IAP 工程，包含引导程序、板级定义、启动文件、链接脚本和 Makefile。配套的 [test_app.c](bootloader/test_app.c) 用来验证升级、设备管理和编码器反馈。
+- [app/](app/) 预留给后续正式电机固件。
 
-在项目根目录执行以下命令，依赖 arm-none-eabi-gcc 和资料目录的 CMSIS。默认构建两份镜像，也可用 `make -C code/stm32 bootloader` 或 `make -C code/stm32 app` 单独构建。
+从项目根目录构建，依赖 arm-none-eabi-gcc 和资料目录的 CMSIS。默认只编译引导程序。
 
 ```sh
-make -C code/stm32 APP_VERSION=4
+make -C code/stm32/bootloader
 ```
 
-- 产物路径相对 `code/stm32/`。首次安装先备份整片 32 KiB。用 SWD 仅写入 `build/modified/iap.bin` 到 0x08000000，复位后从 [主板管理页](../esp32/README.md) 选择 `build/modified/app-4.bin`。原程序和早期固定节点号协议都需要先做这一步。
+需要验证 CAN 升级时再单独编译测试镜像。
+
+```sh
+make -C code/stm32/bootloader test-app APP_VERSION=4
+```
+
+## 安装与恢复
+
+- 产物路径相对 `code/stm32/bootloader/`。首次安装先备份整片 32 KiB。用 SWD 仅写入 `build/modified/iap.bin` 到 0x08000000，复位后从 [主板管理页](../esp32/README.md) 选择测试镜像 `build/modified/test-app-4.bin`。原程序和早期固定节点号协议都需要先做这一步。
 - 后续升级只选择应用，APP_VERSION 为 1 至 65535 之间的整数。向量表保留字 7 和 8 为 WHL2 和版本号。固件带有新版格式标志的前提是应用继续支持发现、查询 UID 和进入引导。
 - 引导程序启动后留出 300 ms 接收进入引导请求。应用异常时可用完整 UID 进入恢复，再复位小板。升级期间断电或校验失败会留在引导模式，重新上传完整应用即可。单镜像没有旧应用回滚。
 - `BOARD=original` 针对原作者 PA4 使能、PA3 按键的板，仅作编译兼容。不要与台架的修改版混刷。
@@ -53,4 +62,4 @@ ESP32 负责整车控制和按位置分配电压目标，STM32 负责本地编�
 | 0x080 / 0x081 | 8 | 分别对应槽位 1–3 / 4–6，3 个 int16 毫伏值、8 位序号、标志位 |
 | 0x110–0x115 | 4 | 低 12 位为原始角度，高 4 位为序号低 4 位，其余 int16 为速度（0.01 rad/s） |
 
-本轮应用始终关闭功率级，只在收到相同序号的两帧后按分配的槽位反馈。网页测试使用零指令、标志为零。FOC、驱动使能和整车平衡控制尚未接入。1 Mbit/s 下，按含帧间隔、未计位填充的标准帧估算，每周期 2 × 111 + 6 × 79 = 696 bit。六板的实际负载与到达时序需在全部换装后测量。
+测试应用始终关闭功率级，只在收到相同序号的两帧后按分配的槽位反馈。网页测试使用零指令、标志为零。FOC、驱动使能和整车平衡控制尚未接入。1 Mbit/s 下，按含帧间隔、未计位填充的标准帧估算，每周期 2 × 111 + 6 × 79 = 696 bit。六板的实际负载与到达时序需在全部换装后测量。
