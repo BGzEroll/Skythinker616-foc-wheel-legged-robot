@@ -191,18 +191,18 @@ void app_main(void)
     int trim[4]={0};
     WheelHistory history={0};
     Balance feedback={0};
-    int first=RAMP+SETTLE+p.move+150;
+    /* 双轮收到指令后只预填 10 拍插值历史，不等姿态触发。 */
+    int first=wheels_only ? 10 : RAMP+SETTLE+p.move+150;
     if(p.speed_limit && (!p.move||p.speed_limit>200||p.hold<=150))return;
     const int signs[]={1,1}; /* 本机前推，两轮原始编码器均递增 */
     int centre[2]={0};
-    int steady=0;
-    if(wheels_only)first=-1;
     int stopped=-1;
     float limit=p.speed_limit*.01f;
     unsigned last=esp_timer_get_time(),prev=0;
     int n=0,reason=0;
     TickType_t tick=xTaskGetTickCount();
-    for(int i=0;i<total || (wheels_only && first>=0 && (stopped<0 || i<stopped+200));i++){
+    int end=wheels_only ? INT32_MAX : total;
+    for(int i=0;i<end;i++){
         uint8_t c;
         while(esp_rom_output_rx_one_char(&c)==0){
             if(c!='K'){reason=1;goto stop;}
@@ -222,17 +222,12 @@ void app_main(void)
         balance_read(&a);
         r->pitch=lroundf(a.pitch*5729.578f);
         r->rate=lroundf(a.rate*5729.578f);
-        if(wheels_only && first<0 && !reason){
-            steady=(a.samples>IMU_ZERO && abs(r->pitch-p.pitch)<=180 && fabsf(a.rate)<.20f &&
-                    fabsf(a.roll)<.15f) ? steady+1 : 0;
-            if(steady>=30)first=i+1;
-        }
-        if(p.speed_limit && (!wheels_only || (first>=0 && i>=first)) && (a.samples<=IMU_ZERO || abs(r->pitch-p.pitch)>400 ||
+        if(p.speed_limit && (a.samples<=IMU_ZERO || abs(r->pitch-p.pitch)>400 ||
            fabsf(a.roll)>.20f || fabsf(a.rate)>1.2f)){
             if(!wheels_only){reason=8;break;}
             if(!reason)reason=8;
         }
-        bool drive=p.speed_limit && !reason && first>=0 && i>=first &&
+        bool drive=p.speed_limit && !reason && i>=first &&
                    (wheels_only || i<first+p.hold-150);
         if(drive){
             const Sample *last_sample=log+(i-1)%total;
@@ -260,7 +255,10 @@ void app_main(void)
             r->ref=lroundf(100*fminf(limit,fmaxf(-limit,feedback.reference)));
             mask|=48;
         }
-        if(wheels_only && reason && stopped<0)stopped=i;
+        if(wheels_only && reason && stopped<0){
+            stopped=i;
+            end=i+200;
+        }
         if(!exchange(i,cmd,r,drive)){reason=3;break;}
         n++;
         /* 四个 TIM2 不同步，每路反馈可能仍是前一拍。 */
@@ -276,10 +274,9 @@ void app_main(void)
             int angle[6]={[2]=r->angle[2],[5]=r->angle[5]};
             int speed[6]={[2]=r->wheel[0],[5]=r->wheel[1]};
             a.pitch-=p.pitch/5729.578f;
-            if(wheels_only && steady==1)history=(WheelHistory){0};
             unsigned count=feedback.evaluations;
             balance_step(&feedback,&history,r->us,&a,angle,speed,signs,r->ref*.01f);
-            if(first>=0 && i>=first-1 && feedback.evaluations==count){
+            if(i>=first-1 && feedback.evaluations==count){
                 reason=8;
                 if(!wheels_only)break;
             }
@@ -295,7 +292,7 @@ stop:
     can_flush();
     command(&p,0,cmd);
     bool ok=exchange(0,cmd,&idle,false)&&idle.enabled==0&&idle.valid==15;
-    if(wheels_only)printf("WINDOW %d %d\n",first,stopped);
+    if(wheels_only)printf("WINDOW %d %d\n",n>first && (stopped<0 || stopped>first) ? first : -1,stopped);
     printf("STOP %d %d %d",n,ok,reason);angles(&idle);
     int begin=n>total ? n-total : 0;
     for(int i=begin;i<n;i++){
