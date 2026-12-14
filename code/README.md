@@ -1,16 +1,22 @@
 # 轮足机器人固件
 
-[ESP32 主板](esp32/README.md) 在 CAN 总线上广播查询，逐板读取 UID，管理位置绑定、参数、网页升级和单轮实验。电机板在引导模式和应用模式下都能应答。
+[网页起停和腿长调节](esp32/README.md#整车控制) · [实测记录](../仿真/matlab/对角起停.md#正式固件网页实测) · [MATLAB 模型与回放](../仿真/matlab/README.md)
 
-- [STM32 Bootloader](stm32/README.md) 负责启动应用、应答身份查询和通过 CAN 升级应用。即使应用损坏，网页仍可识别处于引导模式的板。
-- [STM32 APP](stm32/app/README.md) 负责编码器采样、闪灯和实时反馈。本分支增加两块已标定轮板的速度 PI，默认关闭输出。
-- [架空测试](esp32/bench/README.md) 用主控网页或 Python 脚本采集数据。[轮速与整车 LQR](../仿真/matlab/轮板20kHz.md) 记录实测、仿真和限制。
+主板上电待机，从网页启动对角折腿起立。双轮自主平衡后可调节关节 VMC 伸长量，范围 0–75 mm。关闭网页后主板继续运行。正常停车先回低位，再折腿并确认六轴断驱。
 
-## 首次装板
+| 工程 | 职责 | 构建产物 |
+|---|---|---|
+| [ESP32-WROOM-32](esp32/README.md) | 内嵌网页、200 Hz 四元数姿态、500 Hz 平衡与关节控制、六板管理 | `esp32/build/wheel_hub.bin` |
+| [STM32F103C6 应用](stm32/app/README.md) | 六板共用 v1.5.4，连续测角、20 kHz 定点调制、轮板 1 kHz 速度 PI | `stm32/app/build/app-1.5.4.bin` |
+| [STM32 引导](stm32/README.md) | 上电引导与 CAN 固件升级 | `stm32/bootloader/build/iap.bin` |
 
-1. 配置 ESP32 的 Wi-Fi，打开主板管理页。
-2. 备份电机板 Flash，用 SWD 安装 Bootloader。
-3. 在网页核对 UID，勾选引导模式的板，上传 APP 的 `.bin` 文件。
-4. 确认应用版本，点「闪灯」识别实物并绑定位置。
+## 安装与标定
 
-后续更新 APP 直接用网页。更换电机板后，按新板 UID 重新绑定。
+1. 用 ESP-IDF 6.1.1 配置主板 Wi-Fi 并[构建烧录](esp32/README.md#构建与连接)。现有主板升级前可在「电机参数」导出整车配置。不要公开包含 Wi-Fi 凭据的镜像。
+2. 使用 Arm GNU 工具链执行 `make -C code/stm32/app`。新板先备份 Flash，执行 `make -C code/stm32/bootloader`，用 SWD [安装引导](stm32/README.md#构建与安装)。已有引导的电机板直接从主板网页上传应用。
+3. 通过「闪灯」核对槽位。S1–S3 为左前关节、左后关节、左轮，S4–S6 为右前关节、右后关节、右轮。恢复本车对应的参数并核对两轮机械方向。
+4. 本车六板 UID、关节电角和低位计数见[整车标定](esp32/main/robot_config.h)，S5 使用[补偿表](esp32/main/joint_phase.h)。更换板卡或改变连杆装配后需要重新核对标定。新绑定只确定位置。
+
+## 验证
+
+在仓库根目录执行 `./code/check.sh`，需要 Bash、GCC 和 Python 3。脚本不连接硬件，覆盖定点调制、姿态与时间对齐、MATLAB 增益、五杆解算、升降轨迹和起停流程。[台架工程](esp32/bench/README.md) 单独构建，日常控制无需加载 RAM 镜像。
