@@ -9,7 +9,7 @@ enum { LEG_SETTLE=150 };
 typedef struct {float kp,kd,swing,damping,support,ki;} LegGains;
 typedef struct {
     LegGains tuning;
-    float length0,angle0,length,angle,dl,da,integral;
+    float length0,angle0,length,angle,dl,da,integral,trim,velocity_mix;
 } LegState;
 
 static inline bool leg_measure(LegState *s,int side,const JointCalibration *p,const Sample *r,
@@ -68,8 +68,15 @@ static inline bool leg_output(LegState *s,int side,const JointCalibration *p,con
     float support=fminf(1,step/.0015f);
     LegGains g=s->tuning;
     if(!g.kp)g=(LegGains){1,1,1,1,1,1};
-    float push=2.95f*g.support*support+gain*(1600*g.kp*e+14*g.kd*(velocity-s->dl))+s->integral;
-    float swing=len*len*lateral*(1300*g.swing*(s->angle0-a)-12*g.damping*s->da);
+    /* 径向、切向单位力对应的关节力矩是速度雅可比的两行。
+     * 升降时融合轮腿板 PLL 速度，减少编码器差分低通引入的相位滞后。 */
+    float dir=side?.01f:-.01f;
+    float dl=dir*(radial[0]*r->speed[j]+radial[1]*r->speed[j+1]);
+    float da=dir*(tangent[0]*r->speed[j]+tangent[1]*r->speed[j+1])/len;
+    dl=s->dl+s->velocity_mix*(dl-s->dl);
+    da=s->da+s->velocity_mix*(da-s->da);
+    float push=2.95f*g.support*support+gain*(1600*g.kp*e+14*g.kd*(velocity-dl))+s->integral;
+    float swing=len*len*lateral*(1300*g.swing*(s->angle0+s->trim-a)-12*g.damping*da);
     /* 临近饱和时保留摆角反馈，优先降低共同轴向推力。 */
     float ceiling=INFINITY;
     for(int m=0;m<2;m++){

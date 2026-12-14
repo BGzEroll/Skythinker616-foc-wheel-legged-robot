@@ -12,6 +12,10 @@ static QueueHandle_t jobs;
 static SemaphoreHandle_t lock;
 static Status live, view;
 static atomic_int requested;
+static atomic_bool leveling=true;
+
+bool drive_level(void){return atomic_load(&leveling);}
+void set_level(bool enabled){atomic_store(&leveling,enabled);}
 
 int drive_target(void){return atomic_load(&requested);}
 
@@ -49,7 +53,7 @@ bool submit(const Job *job)
     bool ok = !view.busy && xQueueSend(jobs, job, 0);
     if (ok) {
         if (job->action==DRIVE){
-            atomic_store(&requested,0);
+            atomic_store(&requested,25);
             view.drive=(DriveStatus){.phase=DRIVE_PREPARE};
         }
         if (job->action==EXPERIMENT) prepare_test();

@@ -36,8 +36,8 @@ typedef struct {
 enum { DRIVE_IDLE, DRIVE_PREPARE, DRIVE_RISE, DRIVE_BALANCE, DRIVE_RETURN, DRIVE_PARK, DRIVE_FAULT };
 enum { DRIVE_ESTOP=-2, DRIVE_STOP=-1, DRIVE_MAX_MM=75 };
 typedef struct {
-    int phase, target, enabled;
-    float mm[2];
+    int phase, target, enabled, peak_speed, peak_slot, peak_mean;
+    float mm[2],trim_deg,swing_deg,diff_mm,weight,wheel;
     unsigned ticks, overruns;
     bool off;
 } DriveStatus;
@@ -84,6 +84,8 @@ void web_init(void);
 void motor_init(void);
 bool drive_command(int target);
 int drive_target(void);
+bool drive_level(void);
+void set_level(bool enabled);
 void drive_run(Status *s);
 bool transfer_params(Status *s,int i,const Params *write);
 bool submit(const Job *job);

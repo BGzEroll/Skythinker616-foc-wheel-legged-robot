@@ -36,7 +36,8 @@
 </div>
 <input type="range" id="height" min="0" max="75" step="1" value="0" disabled>
 <div class="presets"><button data-mm="0" disabled>低位</button><button data-mm="25" disabled>25 mm</button><button data-mm="50" disabled>50 mm</button><button data-mm="75" disabled>75 mm</button></div>
-<p class="sub">相对平衡低位伸长 0–75 mm，松开滑块后平滑调节。</p>
+<div class="bar"><button id="level" disabled>主动调平</button><span id="correction" class="sub"></span></div>
+<p class="sub">起立后伸长 25 mm。15–62 mm 可充分调平，接近行程两端时逐步减弱。</p>
 </div></div>
 <div class="bar sub"><span>ESP32 自主运行，关闭网页会继续平衡。离开前请折腿停车。</span><span id="controlRate"></span></div>
 </section>

@@ -59,6 +59,9 @@ function renderDrive(blocked){
     (d.off?'已确认六轴断驱。':'')+'从对角折腿姿态启动，停车后回到原姿态。'
   const locked=!online||pending||d.phase!==3
   $('height').disabled=locked
+  $('level').disabled=!online||pending
+  $('level').textContent=d.level?'关闭调平':'开启调平'
+  $('correction').textContent=upright?Math.round(100*d.weight)+'% · 摆角 '+d.swing_deg.toFixed(1)+'° · 差动 ±'+Math.abs(d.diff_mm).toFixed(1)+' mm':d.level?'主动调平已开启':'主动调平已关闭'
   for(const b of document.querySelectorAll('[data-mm]'))b.disabled=locked
   if(!adjusting&&!pending)showGoal(upright?d.target:0)
   $('left').textContent=upright?d.left_mm.toFixed(1)+' mm':'—'
@@ -72,6 +75,7 @@ async function drive(op){
   if(await post('drive/'+op,null,{'X-Robot':'drive'}) && ws.readyState===1)ws.send('?')
 }
 for(const id of ['start','park','estop'])$(id).onclick=()=>drive(id)
+$('level').onclick=()=>drive(state.drive.level?'level_off':'level_on')
 function setHeight(mm){
   adjusting=false
   showGoal(mm)

@@ -32,6 +32,7 @@ void attitude_update(Attitude *a,const float accel[3],const float gyro[3],float 
     float w=q[0],x=q[1],y=q[2],z=q[3];
     float wx=gyro[0]-a->bias[0],wy=gyro[1]-a->bias[1],wz=gyro[2]-a->bias[2];
     a->rate=wy*cosf(a->roll)-wz*sinf(a->roll);
+    a->roll_rate=wx+tanf(a->pitch)*(wy*sinf(a->roll)+wz*cosf(a->roll));
     /* Mahony 比例校正，重力方向约束横滚和俯仰，六轴没有绝对航向。 */
     if(fabsf(g-1)<.12f){
         float vx=2*(x*z-w*y),vy=2*(w*x+y*z),vz=1-2*(x*x+y*y);

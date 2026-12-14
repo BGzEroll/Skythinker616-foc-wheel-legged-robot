@@ -7,7 +7,7 @@
 #include "can.h"
 #include "robot_config.h"
 
-enum { LOW_PARK, ESTOP, BUS_TIMEOUT, HIGH_PARK };
+enum { LOW_PARK, ESTOP, BUS_TIMEOUT, SPEED, HIGH_PARK };
 static Status state;
 static int tick, seq, slot, mode, down, scenario, stages, apps, active;
 static const int parked_q[]={-997,1693,1666,-923};
@@ -75,6 +75,8 @@ bool can_receive(Frame *f,int64_t us){
         .encoder={.angle_seq=((seq&15)<<12)|(4095&(int)lroundf(q)),.speed_centi_rad_s=40*cosf(.01f*tick+i)},
         .drive=wheel_drive(0,i*4,1,active)
     };
+    if(i==3 && active && (tick==3300 || (scenario==SPEED && tick>=3700)))
+        fb.encoder.speed_centi_rad_s=tick%2?270:-270;
     *f=(Frame){.id=FEEDBACK_BASE+i,.len=active||wheel==(mode==WHEEL_SPEED)?8:4};
     memcpy(f->data,&fb,f->len);
     return true;
@@ -87,20 +89,21 @@ void balance_read(Attitude *a){
         .pitch=.03f+.01f*sinf(t*9),.rate=.09f*cosf(t*9),.q={1,0,0,.002f*sinf(t)}
     };
 }
+bool drive_level(void){return true;}
 int drive_target(void){
     if(!active)return 0;
     if(scenario==ESTOP && tick>=4700)return DRIVE_ESTOP;
     if(tick<2800)return 0;
     if(tick<4900)return 30;
     if(tick<7350)return 75;
-    if(scenario==HIGH_PARK){down=10030;return DRIVE_STOP;}
-    if(tick<10200)return 0;
-    down=10200;
+    if(scenario==HIGH_PARK){down=10630;return DRIVE_STOP;}
+    if(tick<10900)return 0;
+    down=10900;
     return DRIVE_STOP;
 }
 int main(void){
-    /* 高位回零需 2531 拍，首拍已开始插值，最后 150 拍卸力。 */
-    const unsigned duration[]={10200+1540,4700,3750,7350+2531-1+150+1540};
+    /* 高位回零需 3131 拍，首拍已开始插值，最后 150 拍卸力。 */
+    const unsigned duration[]={10900+1540,4700,3750,3705,7350+3131-1+150+1540};
     for(scenario=LOW_PARK;scenario<=HIGH_PARK;scenario++){
         state=(Status){.count=6};
         tick=down=stages=apps=0;
@@ -116,7 +119,9 @@ int main(void){
         printf("drive: %s, ticks=%u, off=%d\n",state.message,state.drive.ticks,state.drive.off);
         assert(state.drive.off && !active && apps==8);
         assert(!memcmp(state.active,state.setup.saved,sizeof state.active));
-        bool fault=scenario==ESTOP || scenario==BUS_TIMEOUT;
+        bool fault=scenario==ESTOP || scenario==BUS_TIMEOUT || scenario==SPEED;
+        assert(state.drive.peak_speed==270 && state.drive.peak_slot==4);
+        assert((state.drive.peak_mean>1250)==(scenario==SPEED));
         assert(state.drive.phase==(fault?DRIVE_FAULT:DRIVE_IDLE));
         int expected=(1<<DRIVE_RISE)|(1<<DRIVE_BALANCE);
         if(!fault)expected|=1<<DRIVE_PARK;

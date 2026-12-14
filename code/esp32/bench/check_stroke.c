@@ -20,7 +20,7 @@ static void check_height(const JointCalibration *p)
     for(int k=0;k<13000;k++){
         int target=k<600?25:k<5500?75:k<8700?37:0;
         memset(cmd,0,sizeof cmd);
-        assert(height_step(&h,target,p,&sample,cmd,&loop));
+        assert(height_step(&h,target,p,&sample,cmd,&loop,&(Attitude){0},false));
         if(k==600)assert(h.to==25);
         if(k==5400 || k==8600){
             assert(h.tick==h.ramp && h.to==target);
@@ -40,8 +40,47 @@ static void check_height(const JointCalibration *p)
     }
 }
 
+/* 单位力矩映射的转置应与正解差分给出的径向和切向速度一致。 */
+static void check_velocity(void)
+{
+    for(int mm=0;mm<=75;mm++){
+        double d=.061+.001*mm,r=hypot(.03,d);
+        float q=atan2(d,-.03)-acos((r*r+.05*.05-.105*.105)/(.1*r));
+        float u,y,du,dy,radial[2],tangent[2];
+        assert(vmc_position(q,M_PI-q,&u,&y));
+        assert(vmc_torque(u,y,0,1,radial) && vmc_torque(u,y,d,0,tangent));
+        for(int k=0;k<2;k++){
+            assert(vmc_position(q+(k?0:.001),M_PI-q+(k?.001:0),&du,&dy));
+            assert(fabsf(1000*(dy-y)-radial[k])<.0002f);
+            assert(fabsf(1000*(du-u)-tangent[k])<.0002f);
+        }
+    }
+}
+
+static void check_level(void)
+{
+    for(int sign=-1;sign<=1;sign+=2){
+        Level l={0};
+        Attitude a={.pitch=.04f*sign,.roll=.02f*sign};
+        for(int k=0;k<1000;k++)level_step(&l,&a,true,.025f,0);
+        assert(l.weight==1 && l.trim*sign<-.1f && l.diff*sign>.005f);
+        LegState legs[2]={{.angle=.08f},{.angle=-.02f}};
+        PositionLoop pos=balance_loop;
+        for(int k=0;k<400;k++)level_feedback(&l,legs,&pos);
+        assert(fabsf(pos.swing-.98f*.03f)<1e-6f && fabsf(pos.swing_rate)<1e-5f);
+        for(int k=0;k<1600;k++)level_step(&l,&a,true,.037f,0);
+        assert(fabsf(l.trim+.24f*sign)<.00001f);
+        for(int k=0;k<1000;k++)level_step(&l,&a,false,.025f,0);
+        assert(!l.weight && fabsf(l.trim)<1e-6f && fabsf(l.diff)<1e-6f);
+        for(int k=0;k<1000;k++)level_step(&l,&a,true,.075f,1);
+        assert(!l.weight && !l.pitch_i && !l.roll_i);
+    }
+}
+
 int main(void)
 {
+    check_velocity();
+    check_level();
     const JointCalibration p=joints;
     check_height(&p);
     PositionLoop filter=balance_loop;

@@ -6,7 +6,7 @@
 enum { IDLE_FILTER_MS=8, IDLE_INTEGRAL_PCT=100 };
 typedef struct { float mm, theta, omega, pitch, rate; } Motion;
 typedef struct {
-    float origin, integral, extension, blend;
+    float origin, integral, extension, blend, swing, swing_rate, level_filter_ms;
     unsigned filter_ms, integral_pct;
     bool fixed_gain;
 } PositionLoop;
@@ -17,7 +17,7 @@ static float position_lqi(PositionLoop *c,const Balance *b,const Attitude *a,flo
     /* 由初始虚拟位置定位，不指定静止俯仰。低频负载由第六状态消除。 */
     if(b->evaluations==1)c->origin=b->aligned_angle+a->pitch/.325f;
     float theta=b->aligned_angle-c->origin-m.theta;
-    float w=b->aligned_speed-m.omega, p=a->pitch-m.pitch, q=a->rate-m.rate;
+    float w=b->aligned_speed-m.omega, p=a->pitch-m.pitch-c->swing, q=a->rate-m.rate-c->swing_rate;
     float u=m.omega+5.548154f*theta+2.782816f*w+73.606805f*p+9.485124f*q
             -0.044789f*(previous-m.omega)+8.745432f*c->integral;
     /* 大倾角起步用 MATLAB 第 12 组，减小首次回摆。1~4 秒平滑过渡到第 163 组。 */
@@ -42,7 +42,7 @@ static float position_lqi(PositionLoop *c,const Balance *b,const Attitude *a,flo
     float scale=1;
     if(b->evaluations>=2000){
         float low=1-c->blend;
-        u=previous+(u-previous)*(2/(2+c->filter_ms*low));
+        u=previous+(u-previous)*(2/(2+c->filter_ms*low+c->level_filter_ms));
         scale+=low*(c->integral_pct*.01f-1);
     }
     c->integral+=.002f*scale*(theta+p);

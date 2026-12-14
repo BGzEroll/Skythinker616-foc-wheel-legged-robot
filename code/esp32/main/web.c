@@ -56,8 +56,11 @@ static esp_err_t status(httpd_req_t *r)
                  imu.q[0],imu.q[1],imu.q[2],imu.q[3]);
     const DriveStatus *d=&s.drive;
     p += sprintf(p,"\"drive\":{\"phase\":%d,\"target\":%d,\"left_mm\":%.2f,\"right_mm\":%.2f,"
-                 "\"ticks\":%u,\"overruns\":%u,\"enabled\":%d,\"off\":%s},",
-                 d->phase,d->target,d->mm[0],d->mm[1],d->ticks,d->overruns,d->enabled,d->off?"true":"false");
+                 "\"level\":%s,\"weight\":%.3f,\"trim_deg\":%.3f,\"swing_deg\":%.3f,\"diff_mm\":%.3f,\"wheel\":%.2f,"
+                 "\"peak_rad_s\":%.2f,\"peak_slot\":%d,\"mean_peak_rad_s\":%.3f,\"ticks\":%u,\"overruns\":%u,\"enabled\":%d,\"off\":%s},",
+                 d->phase,d->target,d->mm[0],d->mm[1],drive_level()?"true":"false",d->weight,
+                 d->trim_deg,d->swing_deg,d->diff_mm,d->wheel,d->peak_speed*.01,d->peak_slot,d->peak_mean*.002,
+                 d->ticks,d->overruns,d->enabled,d->off?"true":"false");
     p += sprintf(p,"\"late\":%u,\"overrun\":%u,",s.late,s.overrun);
     p += sprintf(p,"\"cycles\":%u,\"us\":%u,\"slots\":[",s.cycles,s.elapsed_us);
     for (int i=0;i<SLOT_COUNT;i++)
@@ -259,6 +262,9 @@ static esp_err_t drive_request(httpd_req_t *r)
     if(!strcmp(op,"start")){
         Job job={.action=DRIVE};
         ok=submit(&job);
+    }else if(!strcmp(op,"level_on") || !strcmp(op,"level_off")){
+        set_level(!strcmp(op,"level_on"));
+        ok=true;
     }else{
         int target=!strcmp(op,"park")?DRIVE_STOP:DRIVE_ESTOP;
         if(!strcmp(op,"height")){
@@ -363,6 +369,7 @@ void web_init(void)
         {.uri="/api/status",.method=HTTP_GET,.handler=status},
         {.uri="/ws",.method=HTTP_GET,.handler=websocket,.is_websocket=true,.user_ctx=(void*)1},
 #define DRIVE_ROUTE(op) {.uri="/api/drive/" op,.method=HTTP_POST,.handler=drive_request,.user_ctx=op}
+        DRIVE_ROUTE("level_on"), DRIVE_ROUTE("level_off"),
         DRIVE_ROUTE("start"), DRIVE_ROUTE("park"), DRIVE_ROUTE("estop"), DRIVE_ROUTE("height"),
 #define POST(path,act) {.uri="/api/" path,.method=HTTP_POST,.handler=command,.user_ctx=(void*)act}
         POST("scan",SCAN), POST("blink",BLINK), POST("bind",BIND),

@@ -47,6 +47,7 @@ static const char *control(Status *s,Sample prev)
     WheelHistory history={0};
     Balance feedback={0};
     Height height={0};
+    int speeds[4][5]={0},sum[4]={0};
     DriveStatus *d=&s->drive;
     for(int i=0;;i++){
         int goal=drive_target();
@@ -74,10 +75,18 @@ static const char *control(Status *s,Sample prev)
         }else{
             for(int j=0;j<4;j++){
                 int q=extension(&joints,&prev,j);
-                if(q< -36 || q>(height.age?870:36) || abs(prev.speed[j])>250)
-                    return "平衡关节超出工作范围";
+                if(abs(prev.speed[j])>d->peak_speed){
+                    d->peak_speed=abs(prev.speed[j]);
+                    d->peak_slot=j+1+j/2;
+                }
+                if(q< -36 || q>(height.age?870:36))return "平衡关节位置超出工作范围";
+                /* 500 Hz 连续五拍的绝对速度均值。保留单拍峰值供区分碰撞与持续运动。 */
+                sum[j]+=abs(prev.speed[j])-speeds[j][i%5];
+                speeds[j][i%5]=abs(prev.speed[j]);
+                if(sum[j]>d->peak_mean)d->peak_mean=sum[j];
+                if(sum[j]>5*250)return "平衡关节速度超出工作范围";
             }
-            if(i>=PARK_TRANSFER+2000 && !height_step(&height,goal<0?0:goal,&joints,&prev,cmd,&position))
+            if(i>=PARK_TRANSFER+2000 && !height_step(&height,goal<0?0:goal,&joints,&prev,cmd,&position,&a,drive_level() && goal>=0))
                 return "VMC 解算失败";
         }
         bool steering=down || i<PARK_FINISH+200;
@@ -94,6 +103,11 @@ static const char *control(Status *s,Sample prev)
         d->enabled=r.enabled;
         if(i%25==0){
             d->phase=down?DRIVE_PARK:i<PARK_FINISH?DRIVE_RISE:goal<0?DRIVE_RETURN:DRIVE_BALANCE;
+            d->trim_deg=height.level.trim*57.29578f;
+            d->swing_deg=height.level.angle*57.29578f;
+            d->diff_mm=height.level.diff*1000;
+            d->weight=height.level.weight;
+            d->wheel=r.ref*.01f;
             d->target=goal<0?0:goal;
             for(int j=0;j<2;j++)d->mm[j]=1000*height.extension[j];
             s->message=down?"正在折腿":i<PARK_FINISH?"正在起立":goal<0?"正在收腿":"自主平衡";
@@ -123,7 +137,10 @@ void drive_run(Status *s)
     if(!error && !park_aligned(&joints,&idle))error="折腿未到位";
     zero[0]=zero[1]=(JointFrame){.sequence=1,.flags=WHEEL_SPEED};
     s->drive.off=exchange(1,zero,&idle,0) && !idle.enabled && idle.valid==48 && off;
-    if(s->drive.off)s->drive.enabled=0;
+    if(s->drive.off){
+        s->drive.enabled=0;
+        s->drive.wheel=0;
+    }
     for(int i=0;i<changed;i++)
         if(!wheel_slot(i+1) && !transfer_params(s,i,s->setup.saved+i))error="关节参数恢复失败";
     if(!s->drive.off)error="六轴断驱回读失败";
