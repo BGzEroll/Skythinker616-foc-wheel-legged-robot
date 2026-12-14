@@ -31,12 +31,8 @@ static const UID empty;
 void motor_publish(void)
 {
     xSemaphoreTake(lock, portMAX_DELAY);
-    view = live;
-    if (uxQueueMessagesWaiting(jobs)) {
-        view.busy=true;
-        Job queued;
-        if(xQueuePeek(jobs,&queued,0) && queued.action==DRIVE)view.drive.phase=DRIVE_PREPARE;
-    }
+    /* 扫描期间可能刚收到新任务。保留 submit 已发布的忙状态，直到任务出队。 */
+    if(!uxQueueMessagesWaiting(jobs))view=live;
     xSemaphoreGive(lock);
 }
 

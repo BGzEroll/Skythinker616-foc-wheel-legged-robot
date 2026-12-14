@@ -11,7 +11,7 @@ static bool park_wait(const Plan *p,Sample *current)
                 JointFrame zero[2]={{.flags=JOINT_FIELD},{.flags=JOINT_FIELD}};
                 can_flush();
                 return exchange(0,zero,current,false) && current->valid==15 && !current->enabled &&
-                       park_aligned(p,current);
+                       park_aligned(&p->joints,current);
             }
             if(ch!='K')return false;
             last=esp_timer_get_time();
@@ -42,7 +42,7 @@ static bool recover_cycle(const Plan *p,Sample *current)
     int wheel_zero=idle.angle[wheel];
     int origin[4];
     for(int j=0;j<4;j++){
-        origin[j]=extension(p,&idle,j);
+        origin[j]=extension(&p->joints,&idle,j);
         int expected=diagonal && !park_only?parked[j]:(lift||direct)?0:start[j^nose];
         if(park_only ? (parked[j]>0 ? origin[j]<-100 || origin[j]>1850 : origin[j]<-1100 || origin[j]>160) :
            abs(origin[j]-expected)>((lift||direct)?36:90)){puts("POSE");return false;}
@@ -54,7 +54,7 @@ static bool recover_cycle(const Plan *p,Sample *current)
     unsigned last=esp_timer_get_time();
     TickType_t tick=xTaskGetTickCount();
     int n=0,reason=0;
-    PositionLoop position={.filter_ms=IDLE_FILTER_MS,.integral_pct=IDLE_INTEGRAL_PCT};
+    PositionLoop position=balance_loop;
     WheelHistory history={0};
     Balance feedback={0};
     const int transfer=park_only ? INT32_MAX : diagonal ? PARK_TRANSFER : lift ? INT32_MAX : direct ? 10 : mirror ? 3350 : 2110;
@@ -100,7 +100,7 @@ static bool recover_cycle(const Plan *p,Sample *current)
         if(i>=transfer && park_tick<0 && (abs(r.pitch)>3000 || fabsf(a.roll)>.20f)){reason=8;break;}
         if(requested && !stroke.duration && i>=unload && park_tick<0){
             park_tick=i;
-            for(int j=0;j<4;j++)origin[j]=extension(p,prev,j);
+            for(int j=0;j<4;j++)origin[j]=extension(&p->joints,prev,j);
             memset(integral,0,sizeof integral);
             printf("PARKING %d\n",i);
         }
@@ -114,7 +114,7 @@ static bool recover_cycle(const Plan *p,Sample *current)
         }
         float targets[4]={0};
         if(folding){
-            if(!park_step(down?i-park_tick:i,down,origin,p,prev,&r,cmd,integral)){reason=5;break;}
+            if(!park_step(down?i-park_tick:i,down,origin,&p->joints,prev,&r,cmd,integral)){reason=5;break;}
         }else if(lift){
             /* S3 侧先用差速调整轮轴朝向，再从新的轮角原点计算轮位移。 */
             int t=i-(mirror?650:0);
@@ -125,8 +125,8 @@ static bool recover_cycle(const Plan *p,Sample *current)
                 r.differential=(nose?99.f:-158.f)*u;
             }else{
                 int back=nose?offset(prev->angle[wheel],wheel_zero):offset(wheel_zero,prev->angle[wheel]);
-                int front=nose?offset(prev->angle[1],p->travel[1]):
-                          mirror?-offset(prev->angle[0],p->travel[0]):offset(prev->angle[3],p->travel[2]);
+                int front=nose?offset(prev->angle[1],p->joints.travel[1]):
+                          mirror?-offset(prev->angle[0],p->joints.travel[0]):offset(prev->angle[3],p->joints.travel[2]);
                 if(t>1040 && front>610 && back>=(mirror?1660:1010)){reason=14;break;}
                 if(t==3040){reason=6;break;}
                 float rear=595*smooth((t-80)/1020.f)*smooth((2910-t)/1020.f);
@@ -192,16 +192,16 @@ static bool recover_cycle(const Plan *p,Sample *current)
         bool moving=stroke.duration!=0;
         if(!folding && !lift && (direct || i>=unload)){
             for(int j=0;j<4;j++){
-                int q=extension(p,prev,j);
+                int q=extension(&p->joints,prev,j);
                 if(q< -36 || q>(moving ? 870 : 36)){reason=7;goto release;}
                 if(abs(prev->speed[j])>250){reason=5;goto release;}
                 cmd[j/2].sequence=i;
                 cmd[j/2].amplitude[j%2]=0;
             }
-            if(moving && !stroke_step(&stroke,i,p,prev,cmd,&position,&r)){reason=6;break;}
+            if(moving && !stroke_step(&stroke,i,&p->joints,prev,cmd,&position,&r)){reason=6;break;}
         }else if(!folding)for(int j=0;j<4;j++){
             int k=j+j/2,sign=j==1||j==2?1:-1;
-            int pos=offset(prev->angle[k],p->travel[j]);
+            int pos=offset(prev->angle[k],p->joints.travel[j]);
             int joint=j^nose;
             int low=lift?(mirror?-175:-92):mirror?(joint==2?-1000:joint==0?-570:-250):(joint==0?-980:-118);
             int high=lift?865:joint==rear_joint?1835:mirror && joint==1?965:400;
@@ -220,18 +220,18 @@ static bool recover_cycle(const Plan *p,Sample *current)
             float v=-sign*effort;
             JointFrame *c=cmd+j/2;
             c->sequence=i;
-            c->phase[j%2]=p->phase[j]-224*pos+(v<0?-16384:16384);
+            c->phase[j%2]=p->joints.phase[j]-224*pos+(v<0?-16384:16384);
             if(j==3 && (mirror || !lift))c->phase[j%2]+=s5_correction(prev->angle[4]);
             c->amplitude[j%2]=lroundf(fminf(peak,fabsf(v))*smooth(i/80.f)*smooth((unload-i)/100.f)/.030f);
         }
         bool drive=diagonal || !direct || i>=transfer;
-        if(!exchange(i,cmd,&r,drive)){reason=3;break;}
+        if(!exchange(i,cmd,&r,drive?BENCH_MODE:0)){reason=3;break;}
         log[i%CAP]=r;
         n++;
         if(r.valid!=(drive ? 63 : 15)){reason=4;break;}
         if(folding && i%10==0)
             printf("F %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n",i,r.pitch,(int)(5729.58f*a.roll),
-                   extension(p,&r,0),extension(p,&r,1),extension(p,&r,2),extension(p,&r,3),
+                   extension(&p->joints,&r,0),extension(&p->joints,&r,1),extension(&p->joints,&r,2),extension(&p->joints,&r,3),
                    r.wheel[0],r.wheel[1],r.ref-r.differential,r.ref+r.differential,
                    cmd[0].amplitude[0],cmd[0].amplitude[1],cmd[1].amplitude[0],cmd[1].amplitude[1],r.duty[0],r.duty[1]);
         if(down && !balancing){vTaskDelayUntil(&tick,2);continue;}
@@ -272,7 +272,7 @@ release:
     bool ok=exchange(0,cmd,&idle,false)&&!idle.enabled&&idle.valid==15;
     ok=wheels_off("OFF",&idle)&&ok;
     if(diagonal && reason==1 && park_tick>=0 && n-park_tick==PARK_FINISH){
-        if(!park_aligned(p,&idle))reason=7;
+        if(!park_aligned(&p->joints,&idle))reason=7;
         else if(standby && ok){
             printf("PARKED %d",n);angles(&idle);
             if(park_wait(p,current)){

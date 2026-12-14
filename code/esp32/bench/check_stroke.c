@@ -5,23 +5,15 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
-#define STAND_VMC_LQI 1
-#define STAND_MANUAL_REAR 1
-#include "position_lqi.h"
-#include "can_protocol.h"
-enum { SETTLE=150 };
-typedef struct { uint16_t phase[4],travel[4]; uint8_t amplitude[4]; } Plan;
-typedef struct { uint16_t angle[6]; int pitch; } Sample;
-static int offset(unsigned a,unsigned b){return (int)((a-b+2048)&4095)-2048;}
-#include "vmc_probe.h"
-#include "stroke.h"
 #include "height.h"
+enum { SETTLE=LEG_SETTLE };
+#include "stroke.h"
 
 /* 保持、途中改目标和回零。复用台架反解输入，检查正式固件的分段调度。 */
-static void check_height(const Plan *p)
+static void check_height(const JointCalibration *p)
 {
     Height h={0};
-    PositionLoop loop={0};
+    PositionLoop loop=balance_loop;
     Sample sample={0};
     for(int j=0;j<4;j++)sample.angle[j+j/2]=p->travel[j];
     JointFrame cmd[2]={0};
@@ -50,9 +42,9 @@ static void check_height(const Plan *p)
 
 int main(void)
 {
-    const Plan p={.travel={855,3454,509,3690},.amplitude={196,196,196,196}};
+    const JointCalibration p=joints;
     check_height(&p);
-    PositionLoop filter={0};
+    PositionLoop filter=balance_loop;
     Attitude level={0};
     Balance balance={.evaluations=1999,.aligned_speed=1};
     float raw=position_lqi(&filter,&balance,&level,0,(Motion){0});
@@ -74,11 +66,11 @@ int main(void)
             .kp=130,.kd=105,.swing=145,.damping=100,.support=120,.ki=200};
         plan.crc=can_crc32(&plan,sizeof plan-4);
         assert(stroke_rx(&stroke,'V',2500,0));
-        for(int k=0;k<sizeof plan;k++)assert(stroke_rx(&stroke,((uint8_t *)&plan)[k],2500,0));
+        for(size_t k=0;k<sizeof plan;k++)assert(stroke_rx(&stroke,((uint8_t *)&plan)[k],2500,0));
         assert(stroke.plan.mm==mm && stroke.start==2500);
         JointFrame frame[2]={0};
         int ramp=plan.ramp, duration=2*(SETTLE+ramp+250)+500;
-        PositionLoop loop={0};
+        PositionLoop loop=balance_loop;
         Balance b={.evaluations=4000,.aligned_angle=-.04f};
         Attitude a={.pitch=.04f};
         /* 初始指令取低位固定点，隔离轨迹切换本身引入的变化。 */

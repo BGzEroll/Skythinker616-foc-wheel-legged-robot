@@ -1,6 +1,6 @@
 #include <stdio.h>
 #include "nvs_flash.h"
-#include "hub.h"
+#include "robot_config.h"
 
 static nvs_handle_t store;
 
@@ -11,17 +11,12 @@ void config_init(void)
 }
 
 /* 仅用于首次从旧版 slots 迁移及与现有 LQR 基线比较。 */
-static const UID wheels[] = {
-    {{0x05d9ff39,0x39375746,0x43065522}},
-    {{0x05d9ff33,0x38305450,0x43235770}}
-};
-
 static Params defaults(UID uid)
 {
     Params p={.v={[P_POLES]=7,[P_PLL]=450,[P_SF]=3,[P_LEAD]=200,
         [P_DELTA]=1000,[P_IMAX]=923,[P_UMAX]=923,[P_VMAX]=4000}};
-    bool right=uid_equal(uid,wheels[1]);
-    if (right || uid_equal(uid,wheels[0])) {
+    bool right=uid_equal(uid,motor_uid[5]);
+    if (right || uid_equal(uid,motor_uid[2])) {
         p.v[P_DIR]=right ? 1 : -1;
         p.v[P_ZERO]=right ? 49791 : 43846;
         p.v[P_KP]=right ? 44 : 38;
@@ -38,7 +33,7 @@ bool matches_lqr(int slot, UID uid, const Params *p)
     /* 安装方向和机械零点不会改变单轮速度响应。 */
     ref.v[P_MECH_DIR]=p->v[P_MECH_DIR];
     ref.v[P_MECH_ZERO]=p->v[P_MECH_ZERO];
-    return wheel_slot(slot) && uid_equal(uid,wheels[slot==6]) && !memcmp(&ref,p,sizeof ref);
+    return wheel_slot(slot) && uid_equal(uid,motor_uid[slot-1]) && !memcmp(&ref,p,sizeof ref);
 }
 
 bool config_save(const Setup *s)

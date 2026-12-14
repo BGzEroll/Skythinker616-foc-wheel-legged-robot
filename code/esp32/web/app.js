@@ -122,7 +122,7 @@ function render(){
     `MPU6050 · ${imu.imu_hz} Hz · 俯仰 ${imu.pitch_deg.toFixed(2)}° · 横滚 ${imu.roll_deg.toFixed(2)}° · 车体坐标系`:
     'MPU6050 无有效数据'
   $('quaternion').textContent=imu?.id===104?`四元数 (w, x, y, z)　${imu.q.map(x=>x.toFixed(5)).join('　')}`:''
-  $('preview').textContent=cycles?`上次测试 · IMU ${imu.samples} 次 · 75 mm 固定腿 LQR ${imu.evaluations} 次 · ${imu.evaluations?imu.preview_rad_s.toFixed(2)+' rad/s':'无预估值'}（仅计算，未驱动${imu.wheel_dirs?'':'，轮向未标定'}）`:''
+  $('preview').textContent=cycles?`上次测试 · IMU ${imu.samples} 次 · 84 mm 固定腿 LQR ${imu.evaluations} 次 · ${imu.evaluations?imu.preview_rad_s.toFixed(2)+' rad/s':'无预估值'}（仅计算，未驱动${imu.wheel_dirs?'':'，轮向未标定'}）`:''
   html('feedback',slots.map((s,i)=>`<div class="slot"><b>S${i+1}　${names[i]}</b><p>${s.count} / 1000 次同周期反馈</p>
     <small>${s.count?`${(s.angle*360/4096).toFixed(2)}° · ${(s.speed/100).toFixed(2)} rad/s`:'—'}</small></div>`).join(''))
   html('results',results.map(upgradeResult).join(''))

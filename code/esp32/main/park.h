@@ -1,16 +1,18 @@
 #pragma once
+#include "leg_control.h"
+#include "position_lqi.h"
 /* 斜向停车。S1/S5 收到车身上方，S2/S4 两膝支撑，S3 在前、S6 在后。 */
 enum { PARK_RAMP=1280, PARK_LEAD=80, PARK_END=PARK_LEAD+PARK_RAMP, PARK_FINISH=PARK_END+180,
        PARK_TRANSFER=PARK_LEAD+PARK_RAMP*2/5, PARK_LAND=PARK_LEAD+PARK_RAMP*3/5 };
 static const int parked[4]={-997,1693,1666,-923};
 
-static int extension(const Plan *p,const Sample *s,int j)
+static int extension(const JointCalibration *p,const Sample *s,int j)
 {
     int x=offset(s->angle[j+j/2],p->travel[j]);
     return j==1||j==2 ? x : -x;
 }
 
-static bool park_step(int tick,bool down,const int origin[4],const Plan *p,
+static bool park_step(int tick,bool down,const int origin[4],const JointCalibration *p,
                       const Sample *prev,Sample *r,JointFrame cmd[2],float integral[4])
 {
     float t=(tick-PARK_LEAD)/(float)PARK_RAMP;
@@ -53,7 +55,7 @@ static bool park_step(int tick,bool down,const int origin[4],const Plan *p,
 }
 
 
-static bool park_aligned(const Plan *p,const Sample *s)
+static bool park_aligned(const JointCalibration *p,const Sample *s)
 {
     for(int j=0;j<4;j++)if(abs(extension(p,s,j)-parked[j])>90)return false;
     return true;

@@ -9,7 +9,7 @@ int main(void)
     /* 从 MATLAB 的原始 dlqr 输出取增益，独立计算参考解。 */
     double K[6];
     for(int i=0;i<6;i++)assert(scanf("%lf",&K[i])==1);
-    PositionLoop loop={0};
+    PositionLoop loop={.fixed_gain=true,.integral_pct=100};
     Balance b={0};
     Attitude a={0};
     double integral=0,origin=0;

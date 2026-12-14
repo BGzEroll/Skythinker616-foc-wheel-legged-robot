@@ -16,12 +16,28 @@
 enum { RAMP=200, SETTLE=150, MOVE=300, HOLD=300, N=2*(RAMP+SETTLE+MOVE)+HOLD };
 #include "robot_axes.h"
 
+/* 仅用于 RAM 试验的串口计划帧。 */
+typedef struct {
+    JointCalibration joints;
+    uint16_t move, hold; /* 位置模式时间单位为拍，零 move 加非零限速表示原位锁腿 */
+    uint16_t speed_limit; /* 0.01 rad/s，零表示不开轮 */
+    int16_t pitch; /* 0.01° */
+    uint32_t crc;
+} Plan;
+_Static_assert(sizeof(Plan)==32, "stand_plan.py frame size");
+
+#ifdef STAND_VMC_LQI
+enum { BENCH_MODE=VMC_BALANCE };
+#else
+enum { BENCH_MODE=FIXED_BALANCE };
+#endif
+
 #ifdef STAND_MANUAL_REAR
 /* STM32 的 TIM2 和速度环计数只在复位时清零。只在禁驱动阶段查询。 */
 static void board_counters(void)
 {
     for(int i=0;i<SLOT_COUNT;i++){
-        unsigned id=uid_address(expected[i]);
+        unsigned id=uid_address(motor_uid[i]);
         Frame f;
         uint16_t key=0;
         unsigned ticks,pi=0;
@@ -88,8 +104,8 @@ static unsigned command(const Plan *p,int i,JointFrame cmd[2])
     for(int j=0;j<4;j++){
         JointFrame *c=&cmd[j/2];
         c->sequence=i;
-        c->phase[j%2]=p->phase[j]+p->travel[j]*f/MOVE;
-        c->amplitude[j%2]=p->amplitude[j]*ramp/RAMP;
+        c->phase[j%2]=p->joints.phase[j]+p->joints.travel[j]*f/MOVE;
+        c->amplitude[j%2]=p->joints.amplitude[j]*ramp/RAMP;
         if(c->amplitude[j%2])mask|=1u<<j;
     }
     return mask;
@@ -107,7 +123,7 @@ static bool fold(const Plan *p,int i,const Sample *origin,const Sample *r,
     if(f>p->move)f=p->move;
     for(int j=0;j<4;j++){
         int k=j+j/2;
-        int span=offset(p->travel[j],origin->angle[k]);
+        int span=offset(p->joints.travel[j],origin->angle[k]);
         int step=p->move ? span*f/p->move : 0;
         int actual=offset(r->angle[k],origin->angle[k]);
         int error=step-actual;
@@ -118,9 +134,9 @@ static bool fold(const Plan *p,int i,const Sample *origin,const Sample *r,
         else if(advance< -14000)advance=-14000;
         else trim[j]+=2*error;
         JointFrame *c=&cmd[j/2];
-        c->phase[j%2]=p->phase[j]-224*actual-advance;
+        c->phase[j%2]=p->joints.phase[j]-224*actual-advance;
         c->sequence=i;
-        c->amplitude[j%2]=p->amplitude[j]*(t<RAMP?t:RAMP)/RAMP;
+        c->amplitude[j%2]=p->joints.amplitude[j]*(t<RAMP?t:RAMP)/RAMP;
     }
     return true;
 }
@@ -193,7 +209,7 @@ void app_main(void)
     const int test_end=LEG_START+duration+2000;
     printf("STROKE %d %d %d %d\n",p.move,LEG_START,ramp,duration);
 #else
-    bool use_lqi=p.speed_limit && !(p.amplitude[0]|p.amplitude[1]|p.amplitude[2]|p.amplitude[3]);
+    bool use_lqi=p.speed_limit && !(p.joints.amplitude[0]|p.joints.amplitude[1]|p.joints.amplitude[2]|p.joints.amplitude[3]);
 #endif
     bool locked=p.speed_limit && !p.move;
     bool continuous=use_lqi || locked;
@@ -212,9 +228,9 @@ void app_main(void)
         /* 参考相位随 AS5600 计数反向变化，每计数 14 极对 × 16。 */
         for(int j=0;j<4;j++){
             int angle=idle.angle[j+j/2];
-            if(!p.amplitude[j] || abs(offset(angle,p.travel[j]))>32)return;
-            p.phase[j]-=224*offset(angle,p.travel[j]);
-            p.travel[j]=angle;
+            if(!p.joints.amplitude[j] || abs(offset(angle,p.joints.travel[j]))>32)return;
+            p.joints.phase[j]-=224*offset(angle,p.joints.travel[j]);
+            p.joints.travel[j]=angle;
         }
     }
     if(continuous)total=p.hold;
@@ -223,7 +239,14 @@ void app_main(void)
     int trim[4]={0};
     WheelHistory history={0};
     Balance feedback={0};
-    PositionLoop position={0};
+#ifdef STAND_VMC_LQI
+    PositionLoop position=balance_loop;
+#else
+    PositionLoop position={.fixed_gain=true,.integral_pct=100};
+#if defined(STAND_MANUAL_REAR) && !defined(STAND_SETTLE) && !defined(STAND_ONCE)
+    position.filter_ms=IDLE_FILTER_MS;
+#endif
+#endif
     /* 双轮收到指令后只预填 10 拍插值历史，不等姿态触发。 */
     int first=use_lqi ? 10 : RAMP+SETTLE+p.move+150;
     const int signs[]={1,1}; /* 本机前推，两轮原始编码器均递增 */
@@ -312,10 +335,10 @@ void app_main(void)
             const Sample *last_sample=log+(i-1)%total;
             for(int j=0;j<4;j++){
 #ifdef STAND_VMC_LQI
-                int extension=offset(last_sample->angle[j+j/2],p.travel[j])*(j==1||j==2?1:-1);
+                int extension=offset(last_sample->angle[j+j/2],p.joints.travel[j])*(j==1||j==2?1:-1);
                 if(extension < -36 || extension > (i<LEG_START ? 36 : 870)){
 #else
-                if(abs(offset(last_sample->angle[j+j/2],p.travel[j]))>16){
+                if(abs(offset(last_sample->angle[j+j/2],p.joints.travel[j]))>16){
 #endif
                     reason=7;
                     if(!use_lqi)goto stop;
@@ -361,7 +384,7 @@ void app_main(void)
             step=.001f*p.move*smooth(x);
             float velocity=(t==k?1:-1)*.5f*p.move*6*x*(1-x)/ramp;
             for(int j=0;j<2;j++){
-                if(!leg_output(&legs[j],j,&p,log+(i-1)%total,k,step,velocity,envelope,mv+2*j,cmd+j)){
+                if(!leg_output(&legs[j],j,&p.joints,log+(i-1)%total,k,step,velocity,envelope,mv+2*j,cmd+j)){
                     reason=6;goto stop;
                 }
             }
@@ -373,7 +396,7 @@ void app_main(void)
             stopped=i;
             end=i+200;
         }
-        if(!exchange(i,cmd,r,drive)){reason=3;break;}
+        if(!exchange(i,cmd,r,drive?BENCH_MODE:0)){reason=3;break;}
         log[i%total]=sample;
         n++;
         /* 四个 TIM2 不同步，每路反馈可能仍是前一拍。 */

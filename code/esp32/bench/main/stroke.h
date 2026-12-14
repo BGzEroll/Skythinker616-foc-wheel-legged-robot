@@ -10,7 +10,8 @@ _Static_assert(sizeof(StrokePlan)==16,"stroke frame");
 
 typedef struct {
     StrokePlan plan,rx;
-    int received,start,duration;
+    unsigned received;
+    int start,duration;
     LegState legs[2];
 } Stroke;
 
@@ -39,7 +40,7 @@ static bool stroke_rx(Stroke *s,uint8_t c,int i,int transfer)
     return true;
 }
 
-static bool stroke_step(Stroke *s,int i,const Plan *p,const Sample *prev,JointFrame cmd[2],
+static bool stroke_step(Stroke *s,int i,const JointCalibration *p,const Sample *prev,JointFrame cmd[2],
                         PositionLoop *position,const Sample *r)
 {
     int k=i-s->start;
@@ -56,7 +57,7 @@ static bool stroke_step(Stroke *s,int i,const Plan *p,const Sample *prev,JointFr
     float step=.001f*x->mm*a*a*a*(10+a*(6*a-15));
     float velocity=(t==k?1:-1)*.5f*x->mm*30*a*a*(1-a)*(1-a)/x->ramp;
     float envelope=smooth((t-60)*.01f);
-    Plan motion=*p;
+    JointCalibration motion=*p;
     memset(motion.amplitude,x->amplitude,4);
     int mv[4];
     for(int j=0;j<2;j++){

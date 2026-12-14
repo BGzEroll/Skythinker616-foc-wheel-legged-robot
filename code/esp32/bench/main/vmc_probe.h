@@ -1,11 +1,22 @@
 #include "leg_control.h"
 
 #ifdef STAND_VMC
+static bool probe_output(LegState *s,int side,const JointCalibration *p,const Sample *r,
+                         int tick,float step,float envelope,int volts[2],JointFrame *out)
+{
+    float u,d;
+    if(!leg_measure(s,side,p,r,tick,&u,&d))return false;
+    float len=s->length,a=s->angle;
+    float push=fminf(5400*step, 3.24f+300*(step-.0006f))+1700*(s->length0+step-len)-14*s->dl;
+    float swing=len*len*(1200*(s->angle0-a)-10*s->da);
+    return leg_voltage(side,p,r,u,d,swing,push,15,envelope,volts,out);
+}
+
 static void vmc_probe(const Plan *p,Sample idle)
 {
     if(p->speed_limit || p->move!=MOVE || p->hold!=HOLD)return;
     for(int j=0;j<4;j++)
-        if(abs(offset(idle.angle[j+j/2],p->travel[j]))>32 || !p->amplitude[j])return;
+        if(abs(offset(idle.angle[j+j/2],p->joints.travel[j]))>32 || !p->joints.amplitude[j])return;
     Sample *log=calloc(N,sizeof(Sample));
     if(!log)return;
     LegState legs[2]={0};
@@ -28,7 +39,7 @@ static void vmc_probe(const Plan *p,Sample idle)
         unsigned mask=0;
         for(int j=0;j<2;j++){
             cmd[j].sequence=i;
-            if(!leg_output(&legs[j],j,p,i?r-1:&idle,i,step,0,envelope,mv+2*j,cmd+j)){
+            if(!probe_output(&legs[j],j,&p->joints,i?r-1:&idle,i,step,envelope,mv+2*j,cmd+j)){
                 reason=6;goto off;
             }
         }
