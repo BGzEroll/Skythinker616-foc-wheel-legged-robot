@@ -15,6 +15,9 @@ D=[zeros(9,6);M\B];
 % 平移、姿态、两侧轮轴位置和全部速度的权重。横向位置无直接驱动。
 w=[6 27 5 6 3 32 24 32 24 1.7 .1 .9 .13 .12 .12 .6 .55 .003 .6 .55 .003];
 if isfield(p,'wheel') && isfield(p.wheel,'pll')
+    if isfield(p.wheel,'bench')
+        w([1 4 7 9 10])=p.wheel.bench.weights;
+    end
     T=vmc_map(q,B); tau([3 6])=0; tau=T\tau;
     C=zeros(6,n);
     for i=find(ismember(ids,[7 8 10 11]))

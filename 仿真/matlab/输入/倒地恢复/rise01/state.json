@@ -1,0 +1,29 @@
+{
+  "sha256": "76d289571fba789e5b32e799af0b2c2b4293eda311caa3607fdf0986a7ef3a03",
+  "session": [
+    true,
+    true
+  ],
+  "restore": "通过",
+  "post": {
+    "id": 104,
+    "samples": 400,
+    "evaluations": 995,
+    "pitch_deg": -53.945,
+    "roll_deg": 2.904,
+    "rate_dps": -0.166,
+    "bias_dps": -2.404,
+    "accel_g": 0.913,
+    "preview_rad_s": -75.997,
+    "wheel_dirs": 1,
+    "imu_hz": 200,
+    "seq": 876,
+    "stamp_us": 4481457,
+    "q": [
+      0.8909473,
+      0.0222876,
+      -0.4534279,
+      0.0109171
+    ]
+  }
+}

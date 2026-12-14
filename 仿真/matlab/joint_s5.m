@@ -29,6 +29,10 @@ end
 % 标定仅用第一组。另外两组改变励磁幅值或将阶梯相位错开 45 电角度。
 basis=@(x)[ones(size(x)),sind(x*(1:4)),cosd(x*(1:4))];
 coeff=basis(x(:,1))\dev(:,1);
+% 与台架低位参考 3690 计数、174° 电角相减，输出 joint_phase.h 的 64 个节点。
+rawDeg=(0:64:4032)'*360/4096;
+delta=mod(-3690*360/4096*p-174-basis(rawDeg)*coeff+180,360)-180;
+writematrix(reshape(round(delta*65536/360),8,[])',fullfile(out,'phase.csv'))
 for k=1:3
     residual(:,k)=dev(:,k)-basis(x(:,k))*coeff;
     fprintf('%s fixed RMS %.3f compensated RMS %.3f max %.3f deg\n',names(k),...

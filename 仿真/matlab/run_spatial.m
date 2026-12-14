@@ -24,10 +24,17 @@ xRef=cumtrapz(t,speed);
 target=interp1([0 .4 1.22 2.84 3.31 4.4 5.2 6 7.43 7.97 9.08 9.95 10.4 10.92 11.15 11.22 11.29 11.34 11.56 11.9 12.5 14],...
     [p.L p.L .085 .085 .108 .108 .116 .108 .108 .085 .085 p.L p.L .084 .084 .131 .104 .098 .091 .091 p.L p.L],time);
 height=[.084 p.L .123];
+bench=vmc && isfield(m,'bench');
+if bench
+    [xRef,speed,target]=m.bench.profile(t);
+    height=m.bench.height;
+    p.limit([1 2 4 5])=m.bench.limit;
+    p.bump=0;
+end
 for j=1:3,g(j)=spatial_gain(p,height(j));end
 disp([g.rho])
 q=g(2).q; v=zeros(12,1); q(5)=deg2rad(pitch);
-q(3)=q(3)-p.L*(1-cos(q(5)));
+q(3)=q(3)-height(2)*(1-cos(q(5)));
 air=false; landed=false;
 if useSpeed
     wh=[3 6]; prev=g(2).tau; prev(wh)=0; cmd=prev;
@@ -37,6 +44,9 @@ if useSpeed
         cmd=vmc_map(q,B)*cmd;
         da=vf; P=blkdiag(pll_transition(m.pll(1),dt),pll_transition(m.pll(end),dt));
         virtualLog=zeros(N,6);
+        if bench
+            hip=[1 2 4 5]; actual=cmd(hip);
+        end
     end
     motorLog=zeros(N,12); a=exp(-dt./m.electrical); b=(1-a).*m.electrical/dt;
 end
@@ -58,13 +68,13 @@ for i=1:N
         L=target(i);
         % 按实算轮位提前收腿，车体完全离开横梁后再抬高。
         distance=abs(mean(obs(:,1))-p.gate);
-        if distance<.185
+        if ~bench && distance<.185
             w=max(0,(distance-.120)/.065);
             L=.083+(L-.083)*w*w*(3-2*w);
         end
         j=1+(L>height(2)); u=min(1,max(0,(L-height(j))/(height(j+1)-height(j))));
         K=(1-u)*g(j).K+u*g(j+1).K;
-        ref=g(2).q; ref(1)=xRef(i); ref(3)=ref(3)+L-p.L;
+        ref=g(2).q; ref(1)=xRef(i); ref(3)=ref(3)+L-height(2);
         ref(8)=L-spatial_road(obs(1,1),obs(1,2),p);
         ref(11)=L-spatial_road(obs(2,1),obs(2,2),p);
         des=zeros(12,1); des(1)=speed(i); des([9 12])=speed(i)/p.r;
@@ -89,7 +99,7 @@ for i=1:N
             cmd=T*virtual;
         end
         % 离地后卸去静态支撑力，用轮轴相对机身的位置和速度收腿。
-        if time(i)>11.22 && ~landed
+        if ~bench && time(i)>11.22 && ~landed
             if all(obs(:,5)==0),air=true;end
             if air && any(obs(:,5)>0),landed=true;end
             if air && ~landed
@@ -123,6 +133,13 @@ for i=1:N
             end
         end
         tau=min(p.limit,max(-p.limit,active));
+        if bench
+            % 关节执行器的力矩误差、滞后、库仑摩擦为敏感性分析输入。
+            bch=m.bench;
+            desired=tau(hip).*(1+bch.gain*[1;1;-1;-1]);
+            actual=desired+(actual-desired)*exp(-dt/max(bch.lag,eps));
+            tau(hip)=actual-bch.friction*tanh((B(:,hip)'*v)/.02);
+        end
         avg=b.*c+(1-b).*duty;
         tau(wh)=(1+m.skew*[1;-1]).*m.gain.*(avg-m.drag.*omega-m.friction.*tanh(omega/.18));
         c=a.*c+(1-a).*duty;

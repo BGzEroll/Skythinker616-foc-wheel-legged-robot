@@ -1,0 +1,2 @@
+# 串口记录保留设备发出的行尾，包含被主机事件打断的半行。
+*.log -text whitespace=cr-at-eol,-blank-at-eol

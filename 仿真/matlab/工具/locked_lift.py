@@ -13,7 +13,7 @@ wheel_gain = wheel_j * (3.323 + 2.777)
 gravity = 9.80665
 
 
-def onset(length, tilt, battery):
+def inertial_terms(length, tilt, battery):
     # 将 CAD 中 33° 的各分体质心变换到收腿位，再绕轮轴转到实测俯仰。
     l0 = .1037209542
     def angles(l):
@@ -23,12 +23,12 @@ def onset(length, tilt, battery):
 
     a, b = angles(length)
     a0, b0 = angles(l0)
-    mass = mx = mz = 0.
-    for name, (m, x, z, _) in parts.items():
+    mass = mx = mz = inertia = 0.
+    for name, (m, x, z, j) in parts.items():
         if name == 'Power':
             if battery:
                 continue
-            m = -m
+            m, j = -m, -j
         sign = 1 if x > 0 else -1
         if name.startswith('Upper'):
             angle, origin, height = sign*(a-a0), sign*.03, length
@@ -40,8 +40,15 @@ def onset(length, tilt, battery):
         z -= radius + (l0 if height else 0)
         x, z = origin+x*cos(angle)+z*sin(angle), height-x*sin(angle)+z*cos(angle)
         mass += m
+        if not name.startswith('Wheel'):
+            inertia += j + m*(x*x + z*z)
         mx += m*(x*cos(tilt)+z*sin(tilt))
         mz += m*(z*cos(tilt)-x*sin(tilt))
+    return mass, mx, mz, inertia
+
+
+def onset(length, tilt, battery):
+    mass, mx, mz, _ = inertial_terms(length, tilt, battery)
     # 俯仰加速度为零时，轮对合力矩 tau 同时产生平动加速度及反力矩。
     effective = mass + 2*wheel_j/radius**2
     torque = abs(gravity*mx)/(1 + mz/(radius*effective))
