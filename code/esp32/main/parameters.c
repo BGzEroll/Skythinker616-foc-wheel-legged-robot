@@ -17,7 +17,7 @@ static bool available(Device *d, int i)
     return d && d->info.app && d->info.slot==i+1 && (d->info.flags&255)==PARAM_SCHEMA;
 }
 
-static bool transfer(Status *s, int i, const Params *write)
+bool transfer_params(Status *s, int i, const Params *write)
 {
     s->synced[i]=false;
     UID uid=s->setup.binding[i];
@@ -49,7 +49,7 @@ void sync_devices(Status *s)
         Device *d=motor_find(s->setup.binding[i]);
         if (!available(d,i)) s->synced[i]=false;
         else if (!s->synced[i] || !(d->info.flags&PARAM_READY))
-            transfer(s,i,&s->setup.saved[i]);
+            transfer_params(s,i,&s->setup.saved[i]);
     }
 }
 
@@ -71,7 +71,7 @@ bool configure(Status *s, const Job *j)
             if (uid_equal(u,(UID){0})) continue;
             Device *d=motor_find(u);
             if (d->info.slot!=i+1 && !can_describe(uid_address(u),ASSIGN_SLOT,i+1,&d->info)) goto revert;
-            if (!transfer(s,i,&s->setup.saved[i])) goto revert;
+            if (!transfer_params(s,i,&s->setup.saved[i])) goto revert;
         }
         if (config_save(&s->setup)) return true;
     revert:
@@ -81,9 +81,9 @@ bool configure(Status *s, const Job *j)
     }
     int i=j->slot-1;
     if (!uid_equal(j->target[0],s->setup.binding[i])) return false;
-    if (j->action==RESTORE) return transfer(s,i,&next.saved[i]);
-    if (j->action==APPLY) return transfer(s,i,&j->setup.saved[i]);
-    if (!transfer(s,i,NULL)) return false;
+    if (j->action==RESTORE) return transfer_params(s,i,&next.saved[i]);
+    if (j->action==APPLY) return transfer_params(s,i,&j->setup.saved[i]);
+    if (!transfer_params(s,i,NULL)) return false;
     if (j->action==READ_BACK) return true;
     next.saved[i]=s->active[i];
     if (!config_save(&next)) return false;

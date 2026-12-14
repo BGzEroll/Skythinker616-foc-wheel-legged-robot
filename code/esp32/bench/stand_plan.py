@@ -5,10 +5,10 @@ import sys
 import zlib
 
 
-def encode(phase, travel, voltage, target=None, move=1000, hold=500, speed_limit=None, pitch=0, lock=False):
+def encode(phase, travel, voltage, target=None, move=1000, hold=500, speed_limit=None, pitch=0, lock=False, *, vmc_lqi=False):
     if not all(len(v) == 4 for v in (phase, travel, voltage)):
         raise ValueError("每组需提供四个关节的值")
-    if not all(0 <= v <= 3.825 for v in voltage):
+    if not all(0 <= v <= (6.9 if vmc_lqi else 3.825) for v in voltage):
         raise ValueError("幅值超出 12 V 供电下的试验范围")
     if target is not None:
         if not lock and move <= 0:
@@ -21,7 +21,7 @@ def encode(phase, travel, voltage, target=None, move=1000, hold=500, speed_limit
         move = hold = 0
     if speed_limit is None:
         speed_limit = 40 if lock else 0
-    continuous = lock or not any(voltage)
+    continuous = vmc_lqi or lock or not any(voltage)
     max_speed = 40 if continuous else 2
     if speed_limit and (target is None or not 0 < speed_limit <= max_speed or hold <= 150 or (any(voltage) and not all(voltage))):
         raise ValueError(f"需要四关节同时保持或全部禁驱动、超过 150 拍的记录空间及不超过 {max_speed} rad/s 的轮速指令")
@@ -31,7 +31,7 @@ def encode(phase, travel, voltage, target=None, move=1000, hold=500, speed_limit
         move = 0
     frame = struct.pack("<4H4h4B3Hh", *(round(x * 65536 / 360) % 65536 for x in phase),
                         *values,
-                        *(round(v / .015) for v in voltage), move, hold,
+                        *(round(v / (.030 if vmc_lqi else .015)) for v in voltage), move, hold,
                         round(speed_limit*100), round(pitch*100))
     return frame + struct.pack("<I", zlib.crc32(frame))
 

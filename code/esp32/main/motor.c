@@ -1,4 +1,5 @@
 #include <stdlib.h>
+#include <stdatomic.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
@@ -10,13 +11,32 @@
 static QueueHandle_t jobs;
 static SemaphoreHandle_t lock;
 static Status live, view;
+static atomic_int requested;
+
+int drive_target(void){return atomic_load(&requested);}
+
+bool drive_command(int target)
+{
+    xSemaphoreTake(lock,portMAX_DELAY);
+    int phase=view.drive.phase;
+    bool running=phase>=DRIVE_PREPARE && phase<=DRIVE_PARK;
+    bool ok=running && (target==DRIVE_ESTOP ||
+            (drive_target()>=0 && (target==DRIVE_STOP || phase==DRIVE_BALANCE)));
+    if(ok)atomic_store(&requested,target);
+    xSemaphoreGive(lock);
+    return ok;
+}
 static const UID empty;
 
 void motor_publish(void)
 {
     xSemaphoreTake(lock, portMAX_DELAY);
     view = live;
-    if (uxQueueMessagesWaiting(jobs)) view.busy = true;
+    if (uxQueueMessagesWaiting(jobs)) {
+        view.busy=true;
+        Job queued;
+        if(xQueuePeek(jobs,&queued,0) && queued.action==DRIVE)view.drive.phase=DRIVE_PREPARE;
+    }
     xSemaphoreGive(lock);
 }
 
@@ -32,6 +52,10 @@ bool submit(const Job *job)
     xSemaphoreTake(lock, portMAX_DELAY);
     bool ok = !view.busy && xQueueSend(jobs, job, 0);
     if (ok) {
+        if (job->action==DRIVE){
+            atomic_store(&requested,0);
+            view.drive=(DriveStatus){.phase=DRIVE_PREPARE};
+        }
         if (job->action==EXPERIMENT) prepare_test();
         view.busy = true;
     }
@@ -195,6 +219,7 @@ static void worker(void *arg)
             motor_publish();
             continue;
         }
+        if(j.action==DRIVE)live.drive=(DriveStatus){.phase=DRIVE_PREPARE};
         live.busy = true;
         live.message = "处理中";
         motor_publish();
@@ -214,6 +239,9 @@ static void worker(void *arg)
         case UPDATE:
             upgrade_batch(&j, &live);
             free(j.image);
+            break;
+        case DRIVE:
+            drive_run(&live);
             break;
         case SAMPLE:
             sample();
@@ -248,5 +276,5 @@ void motor_init(void)
     lock = xSemaphoreCreateMutex();
     jobs = xQueueCreate(1,sizeof(Job));
     config_load(&live.setup);
-    xTaskCreatePinnedToCore(worker, "can", 8192, NULL, 22, NULL, 1);
+    xTaskCreatePinnedToCore(worker, "can", 12288, NULL, 22, NULL, 1);
 }

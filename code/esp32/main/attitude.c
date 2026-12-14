@@ -1,6 +1,10 @@
 #include <math.h>
 #include "balance.h"
 
+#ifndef ATTITUDE_KP
+#define ATTITUDE_KP 4.f
+#endif
+
 static void normalize(float *q)
 {
     float s=1/sqrtf(q[0]*q[0]+q[1]*q[1]+q[2]*q[2]+q[3]*q[3]);
@@ -31,7 +35,7 @@ void attitude_update(Attitude *a,const float accel[3],const float gyro[3],float 
     /* Mahony 比例校正，重力方向约束横滚和俯仰，六轴没有绝对航向。 */
     if(fabsf(g-1)<.12f){
         float vx=2*(x*z-w*y),vy=2*(w*x+y*z),vz=1-2*(x*x+y*y);
-        float k=4/g;
+        float k=ATTITUDE_KP/g;
         wx+=k*(ay*vz-az*vy);
         wy+=k*(az*vx-ax*vz);
         wz+=k*(ax*vy-ay*vx);

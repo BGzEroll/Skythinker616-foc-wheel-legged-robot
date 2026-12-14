@@ -16,7 +16,7 @@ typedef struct {
     UID binding[SLOT_COUNT];
     Params saved[SLOT_COUNT];
 } Setup;
-typedef enum { SCAN, BIND, BLINK, UPDATE, RECOVER, SAMPLE, APPLY, SAVE, RESTORE, READ_BACK, IMPORT, EXPERIMENT } Action;
+typedef enum { SCAN, DRIVE, BIND, BLINK, UPDATE, RECOVER, SAMPLE, APPLY, SAVE, RESTORE, READ_BACK, IMPORT, EXPERIMENT } Action;
 typedef struct {
     Action action;
     Setup setup;
@@ -33,7 +33,17 @@ typedef struct {
     const char *phase;
     int error, offset, received;
 } Result;
+enum { DRIVE_IDLE, DRIVE_PREPARE, DRIVE_RISE, DRIVE_BALANCE, DRIVE_RETURN, DRIVE_PARK, DRIVE_FAULT };
+enum { DRIVE_ESTOP=-2, DRIVE_STOP=-1, DRIVE_MAX_MM=75 };
 typedef struct {
+    int phase, target, enabled;
+    float mm[2];
+    unsigned ticks, overruns;
+    bool off;
+} DriveStatus;
+
+typedef struct {
+    DriveStatus drive;
     Setup setup;
     Params active[SLOT_COUNT];
     bool synced[SLOT_COUNT];
@@ -72,6 +82,10 @@ void wifi_init(void);
 void web_init(void);
 
 void motor_init(void);
+bool drive_command(int target);
+int drive_target(void);
+void drive_run(Status *s);
+bool transfer_params(Status *s,int i,const Params *write);
 bool submit(const Job *job);
 void snapshot(Status *out);
 void motor_publish(void);

@@ -30,7 +30,7 @@ static esp_err_t page(httpd_req_t *r)
 /* HTTP 和 WebSocket 共用 httpd 任务，文本字段全部由固件提供。 */
 static esp_err_t status(httpd_req_t *r)
 {
-    static char json[4096];
+    static char json[4608];
     snapshot(&s);
     char *p = json;
     p += sprintf(p,"{\"busy\":%d,\"message\":\"%s\",\"scans\":%u,\"devices\":[",
@@ -54,6 +54,10 @@ static esp_err_t status(httpd_req_t *r)
                  imu.pitch*57.29578,imu.roll*57.29578,imu.rate*57.29578,imu.bias[1]*57.29578,
                  imu.accel_norm,b->reference,b->wheel_dirs,IMU_HZ,imu.samples,(unsigned long)imu.stamp,
                  imu.q[0],imu.q[1],imu.q[2],imu.q[3]);
+    const DriveStatus *d=&s.drive;
+    p += sprintf(p,"\"drive\":{\"phase\":%d,\"target\":%d,\"left_mm\":%.2f,\"right_mm\":%.2f,"
+                 "\"ticks\":%u,\"overruns\":%u,\"enabled\":%d,\"off\":%s},",
+                 d->phase,d->target,d->mm[0],d->mm[1],d->ticks,d->overruns,d->enabled,d->off?"true":"false");
     p += sprintf(p,"\"late\":%u,\"overrun\":%u,",s.late,s.overrun);
     p += sprintf(p,"\"cycles\":%u,\"us\":%u,\"slots\":[",s.cycles,s.elapsed_us);
     for (int i=0;i<SLOT_COUNT;i++)
@@ -245,6 +249,32 @@ static bool config_job(httpd_req_t *r, Job *j)
     return ok;
 }
 
+static esp_err_t drive_request(httpd_req_t *r)
+{
+    char header[8];
+    if(httpd_req_get_hdr_value_str(r,"X-Robot",header,sizeof header)!=ESP_OK || strcmp(header,"drive"))
+        return httpd_resp_send_err(r,HTTPD_400_BAD_REQUEST,"缺少整车指令标识");
+    const char *op=r->user_ctx;
+    bool ok;
+    if(!strcmp(op,"start")){
+        Job job={.action=DRIVE};
+        ok=submit(&job);
+    }else{
+        int target=!strcmp(op,"park")?DRIVE_STOP:DRIVE_ESTOP;
+        if(!strcmp(op,"height")){
+            char query[16],mm[4];
+            if(httpd_req_get_url_query_str(r,query,sizeof query)!=ESP_OK ||
+               httpd_query_key_value(query,"mm",mm,sizeof mm)!=ESP_OK ||
+               !*mm || mm[strspn(mm,"0123456789")] || atoi(mm)>DRIVE_MAX_MM)
+                return httpd_resp_send_err(r,HTTPD_400_BAD_REQUEST,"伸长量应为 0–75 mm 的整数");
+            target=atoi(mm);
+        }
+        ok=drive_command(target);
+    }
+    httpd_resp_set_status(r,ok?"202 Accepted":"409 Conflict");
+    return httpd_resp_sendstr(r,ok?"OK":"当前状态不接受该指令");
+}
+
 static esp_err_t signal_test(httpd_req_t *r)
 {
     if (r->user_ctx) stop_test();
@@ -332,6 +362,8 @@ void web_init(void)
         {.uri="/app.js",.method=HTTP_GET,.handler=page,.user_ctx=&js},
         {.uri="/api/status",.method=HTTP_GET,.handler=status},
         {.uri="/ws",.method=HTTP_GET,.handler=websocket,.is_websocket=true,.user_ctx=(void*)1},
+#define DRIVE_ROUTE(op) {.uri="/api/drive/" op,.method=HTTP_POST,.handler=drive_request,.user_ctx=op}
+        DRIVE_ROUTE("start"), DRIVE_ROUTE("park"), DRIVE_ROUTE("estop"), DRIVE_ROUTE("height"),
 #define POST(path,act) {.uri="/api/" path,.method=HTTP_POST,.handler=command,.user_ctx=(void*)act}
         POST("scan",SCAN), POST("blink",BLINK), POST("bind",BIND),
         POST("update",UPDATE), POST("recover",RECOVER), POST("sample",SAMPLE),

@@ -36,10 +36,56 @@ function upgradeResult(r){
     <progress max="100" value="${r.progress}"></progress>
     ${detail.length?`<small class="badge warn">${detail.join(' · ')}</small>`:''}</div>`
 }
+const phases=['待机','准备启动','起立中','平衡中','回到低位','折腿中','已中止']
+let adjusting=false
+function renderDrive(blocked){
+  const d=state.drive, imu=state.balance
+  if(!d)return
+  const running=d.phase>=1&&d.phase<=5, upright=d.phase===3||d.phase===4
+  const ready=available().length===6 && imu.seq>80
+  $('drivePhase').textContent=online?phases[d.phase]:'连接中断'
+  $('drivePhase').classList.toggle('warn',!online||d.phase===6)
+  $('start').disabled=blocked||!ready
+  $('park').disabled=!online||pending||d.phase<1||d.phase>3
+  $('estop').hidden=!running
+  $('scan').hidden=running
+  $('pitch').textContent=imu.id?imu.pitch_deg.toFixed(1)+'°':'—'
+  $('roll').textContent=imu.id?imu.roll_deg.toFixed(1)+'°':'—'
+  $('runtime').textContent=(d.ticks/500).toFixed(1)+' s'
+  $('controlRate').textContent='平衡 500 Hz · 姿态 '+imu.imu_hz+' Hz · 超期 '+d.overruns+' 次'
+  $('driveHint').textContent=!online?'状态未更新，请检查连接。':
+    running?'停车会先回到低位再折腿。立即停机将直接断驱。':
+    !ready?'等待六台电机和姿态传感器就绪。':
+    (d.off?'已确认六轴断驱。':'')+'从对角折腿姿态启动，停车后回到原姿态。'
+  const locked=!online||pending||d.phase!==3
+  $('height').disabled=locked
+  for(const b of document.querySelectorAll('[data-mm]'))b.disabled=locked
+  if(!adjusting&&!pending)showGoal(upright?d.target:0)
+  $('left').textContent=upright?d.left_mm.toFixed(1)+' mm':'—'
+  $('right').textContent=upright?d.right_mm.toFixed(1)+' mm':'—'
+}
+function showGoal(mm){
+  $('height').value=mm
+  $('goal').textContent=mm+' mm'
+}
+async function drive(op){
+  if(await post('drive/'+op,null,{'X-Robot':'drive'}) && ws.readyState===1)ws.send('?')
+}
+for(const id of ['start','park','estop'])$(id).onclick=()=>drive(id)
+function setHeight(mm){
+  adjusting=false
+  showGoal(mm)
+  drive('height?mm='+mm)
+}
+$('height').oninput=e=>{adjusting=true;showGoal(e.target.value)}
+$('height').onchange=e=>setHeight(e.target.value)
+$('height').onpointercancel=()=>{adjusting=false}
+for(const b of document.querySelectorAll('[data-mm]'))b.onclick=()=>setHeight(b.dataset.mm)
 function render(){
   const {devices,slots,results,cycles,us,busy,message}=state
   const blocked=!online||pending||busy
   renderControls(blocked)
+  renderDrive(blocked)
   $('link').textContent=online?'已连接':'未连接'
   $('link').classList.toggle('warn',!online)
   $('summary').textContent=`${devices.length} 台在线  ·  ${slots.filter(s=>occupied(s.uid)).length} / 6 已绑定  ·  CAN 1 Mbit/s`
@@ -73,7 +119,7 @@ function render(){
   $('timing').textContent=us?`已提交 ${cycles} 组 · 用时 ${(us/1000).toFixed(2)} ms · 平均 ${(cycles*1e6/us).toFixed(1)} Hz · 错序或迟到 ${state.late} 帧 · 定时超期 ${state.overrun} 次`:'尚未测试'
   const imu=state.balance
   $('attitude').textContent=imu?.id===104?
-    `MPU6050 · ${imu.imu_hz} Hz · 俯仰 ${imu.pitch_deg.toFixed(2)}° · 横滚 ${imu.roll_deg.toFixed(2)}° · 轴向待核`:
+    `MPU6050 · ${imu.imu_hz} Hz · 俯仰 ${imu.pitch_deg.toFixed(2)}° · 横滚 ${imu.roll_deg.toFixed(2)}° · 车体坐标系`:
     'MPU6050 无有效数据'
   $('quaternion').textContent=imu?.id===104?`四元数 (w, x, y, z)　${imu.q.map(x=>x.toFixed(5)).join('　')}`:''
   $('preview').textContent=cycles?`上次测试 · IMU ${imu.samples} 次 · 75 mm 固定腿 LQR ${imu.evaluations} 次 · ${imu.evaluations?imu.preview_rad_s.toFixed(2)+' rad/s':'无预估值'}（仅计算，未驱动${imu.wheel_dirs?'':'，轮向未标定'}）`:''
@@ -93,6 +139,7 @@ async function post(path,body,headers){
 document.querySelectorAll('nav button').forEach((b,i)=>b.onclick=()=>{
   document.querySelector('nav .active').classList.remove('active')
   b.classList.add('active')
+  $('pageTitle').textContent=b.textContent
   document.querySelectorAll('section').forEach((s,j)=>s.hidden=i!==j)
 })
 $('host').textContent=location.host

@@ -122,13 +122,13 @@ void USB_LP_CAN1_RX0_IRQHandler(void)
                 value = joints_a;
             }
             unsigned flags = control >> 24;
-            bool balance = flags == FIXED_BALANCE;
+            bool balance = flags == FIXED_BALANCE || flags == VMC_BALANCE;
             bool field = (flags == JOINT_FIELD || balance) && !wheel_slot(slot);
             if (field && configured) {
                 unsigned index = (slot-1)%3;
                 uint16_t joint = value >> (16*index);
-                if (balance) motor_field(joint & 0xff00, joint & 255);
-                else motor_field(joint, control >> (8*index));
+                if (balance) motor_field(joint & 0xff00, (joint & 255) * (flags == VMC_BALANCE ? 4u : 2u));
+                else motor_field(joint, 2u * ((control >> (8*index)) & 255));
             } else motor_command(slot, (int16_t)control, balance ? CONTROL_ENABLE | WHEEL_SPEED : flags);
             union { WheelFeedback feedback; uint32_t words[2]; } f;
             if (motor_feedback(seq, &f.feedback)) {

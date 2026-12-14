@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>轮足机器人 · 电机管理</title>
+<title>轮足机器人 · 整车控制</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/style.css">
 <header><div>
@@ -10,10 +10,37 @@
 <div class="actions"><small id="host"></small><span class="badge warn" id="link">连接中</span></div>
 </div></header>
 <main>
-<div class="intro bar"><div><h1>电机管理</h1><p class="sub" id="summary">正在获取总线状态</p></div>
-<div class="actions"><span id="message" class="sub"></span><button id="scan">重新扫描</button></div></div>
-<nav><button class="active">设备与升级</button><button>位置绑定</button><button>通信测试</button><button id="settings">电机参数</button><button>架空实验</button></nav>
-<section>
+<div class="intro bar"><div><h1 id="pageTitle">整车控制</h1><p class="sub" id="summary">正在获取总线状态</p></div>
+<div class="actions"><span id="message" class="sub"></span><button id="estop" hidden>立即停机</button><button id="scan">重新扫描</button></div></div>
+<nav><button class="active">整车控制</button><button>设备与升级</button><button>位置绑定</button><button>通信测试</button><button id="settings">电机参数</button><button>架空实验</button></nav>
+<section id="drive">
+<div class="driveGrid">
+<div class="panel">
+<div class="bar"><h2>平衡控制</h2><span class="badge" id="drivePhase" role="status">连接中</span></div>
+<div class="readings">
+<div><small>俯仰角</small><b id="pitch">—</b></div>
+<div><small>横滚角</small><b id="roll">—</b></div>
+<div><small>运行时间</small><b id="runtime">—</b></div>
+</div>
+<div class="driveButtons">
+<button class="primary" id="start" disabled>启动平衡</button><button id="park" disabled>折腿停车</button>
+</div>
+<p class="sub" id="driveHint">从对角折腿姿态启动，停车后回到原姿态。</p>
+</div>
+<div class="panel">
+<div class="bar"><h2><label for="height">腿长调节</label></h2><span class="badge">VMC</span></div>
+<div class="readings">
+<div><small>目标伸长</small><b id="goal">0 mm</b></div>
+<div><small>左腿</small><b id="left">—</b></div>
+<div><small>右腿</small><b id="right">—</b></div>
+</div>
+<input type="range" id="height" min="0" max="75" step="1" value="0" disabled>
+<div class="presets"><button data-mm="0" disabled>低位</button><button data-mm="25" disabled>25 mm</button><button data-mm="50" disabled>50 mm</button><button data-mm="75" disabled>75 mm</button></div>
+<p class="sub">相对平衡低位伸长 0–75 mm，松开滑块后平滑调节。</p>
+</div></div>
+<div class="bar sub"><span>ESP32 自主运行，关闭网页会继续平衡。离开前请折腿停车。</span><span id="controlRate"></span></div>
+</section>
+<section hidden>
 <div class="panel"><div class="bar"><h2>在线设备</h2><div class="actions">
 <button id="all">全选</button><button id="older">选择旧版本</button></div></div>
 <div id="devices"></div></div>

@@ -74,9 +74,8 @@ void motor_config(unsigned slot, const Params *p)
 
 void motor_identify(void) { blink_ms = 3000; }
 
-void motor_field(uint16_t phase, uint8_t amplitude)
+void motor_field(uint16_t phase, unsigned counts)
 {
-    unsigned counts=2u*amplitude;
     if (!counts || counts>field_limit || !encoder_configured()) {
         motor_stop();
         fault=counts!=0;

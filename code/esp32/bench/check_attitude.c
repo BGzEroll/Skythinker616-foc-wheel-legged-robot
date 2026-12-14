@@ -16,7 +16,16 @@ int main(void)
         attitude_update(&a,gravity,turn,.005f);
     }
     assert(fabsf(a.pitch-.5f)<1e-5f && fabsf(a.rate-.5f)<1e-5f);
-    for(int i=0;i<600;i++)attitude_update(&a,g,bias,.005f);
+    /* 1/s 和 4/s 两种重力校正增益，先核对三秒后的误差，再检查完全收敛。 */
+    for(int i=0;i<3*IMU_HZ;i++)attitude_update(&a,g,bias,.005f);
+#ifdef ATTITUDE_KP
+    float kp=ATTITUDE_KP;
+#else
+    float kp=4.f;
+#endif
+    float expected=2*atanf(tanf(.25f)*expf(-3*kp));
+    assert(fabsf(a.pitch-expected)<.0003f);
+    for(int i=0;i<9*IMU_HZ;i++)attitude_update(&a,g,bias,.005f);
     assert(fabsf(a.pitch)<1e-5f);
     float yaw[]={.02f,-.04f,1.01f};
     for(int i=0;i<IMU_HZ;i++)attitude_update(&a,g,yaw,.005f);
