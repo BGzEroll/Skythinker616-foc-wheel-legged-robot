@@ -3,7 +3,7 @@
 
 /* S5 的电角补偿。由 joint_s5.m 中 static 的四阶拟合生成，按原始角度每 64 计数采样。
  * 相对于低位参考 3690 / 174°，表中单位为 1/65536 电周期。 */
-static int s5_correction(unsigned angle)
+static inline int s5_correction(unsigned angle_q12)
 {
     static const int16_t table[64]={
         -7068,-9592,-12119,-14476,-16502,-18070,-19092,-19528,
@@ -15,7 +15,7 @@ static int s5_correction(unsigned angle)
         -12438,-10966,-9477,-7968,-6443,-4923,-3449,-2086,
         -918,-42,445,460,-54,-1115,-2694,-4718,
     };
-    unsigned n=(angle & 4095)>>6;
+    unsigned n=(angle_q12 >> 18) & 63;
     int a=table[n], b=table[(n+1)&63];
-    return a+(b-a)*(int)(angle&63)/64;
+    return a+(b-a)*int(angle_q12 & 0x3ffff)/262144;
 }

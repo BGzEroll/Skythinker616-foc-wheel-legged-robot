@@ -4,9 +4,9 @@ enum { MOTOR_STATS = 16 };
 #include <stdint.h>
 #include <string.h>
 #include "params.h"
+#include "motors.h"
 #include "balance.h"
 
-typedef struct { uint32_t word[3]; } UID;
 typedef struct {
     UID uid;
     DeviceInfo info;

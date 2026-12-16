@@ -5,7 +5,7 @@ namespace servo {
 constexpr bool paired_flags(unsigned a, unsigned b)
 {
     // 架空单轮实验允许另一侧独立禁用。关节和联合模式必须同拍同格式。
-    if (a == JOINT_FIELD || a == FIXED_BALANCE || a == VMC_BALANCE) return a == b;
+    if (a == JOINT_UQ || a == UQ_BALANCE || a == JOINT_FIELD || a == FIXED_BALANCE || a == VMC_BALANCE) return a == b;
     return (a == 0 || a == WHEEL_SPEED || a == (WHEEL_SPEED|CONTROL_ENABLE)) &&
            (b == 0 || b == WHEEL_SPEED || b == (WHEEL_SPEED|CONTROL_ENABLE));
 }

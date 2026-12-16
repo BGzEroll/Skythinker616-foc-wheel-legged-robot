@@ -6,6 +6,7 @@
 static struct { int CCR1, CCR2, CCR3; } compare_regs;
 #define TIM2 (&compare_regs)
 #include "../app/foc.h"
+#include "../app/commutation.h"
 #include "../app/observer.h"
 #include "../app/frames.h"
 #include "../../common/can_protocol.h"
@@ -18,6 +19,22 @@ int main(void)
         if (wheel_integral(d) != i || wheel_duty(d) != i/100 ||
             wheel_status(d) != ((i&1) | ((i&2)<<6))) return 1;
     }
+    // v1.6.1 逐点计算的正 Uq 电角（CAN 高字节取整前），含 S5 原补偿表。
+    const uint32_t expected[] = {0x22a0c8ad,0xea87605f,0x6666bfcf,0x6c9cd31e};
+    for (unsigned j=0;j<4;++j) {
+        auto map = foc::Commutation::joint(1+j+j/2);
+        uint16_t phases[4096];
+        for (int a=0;a<4096;++a) {
+            phases[a]=map.phase(a*4096);
+            assert(map.phase((a-4096)*4096)==phases[a]);
+            int u=foc::voltage(foc::sine.value+(phases[a]*3>>8), (phases[a]*3)&255, -892*256);
+            unsigned neg=uint16_t(phases[a]+32768)*3;
+            assert(u==foc::voltage(foc::sine.value+(neg>>8),neg&255,892*256));
+        }
+        assert(can_crc32(phases,sizeof phases)==expected[j]);
+    }
+    assert(servo::paired_flags(JOINT_UQ,JOINT_UQ) && servo::paired_flags(UQ_BALANCE,UQ_BALANCE));
+    assert(!servo::paired_flags(UQ_BALANCE,VMC_BALANCE) && !servo::paired_flags(JOINT_FIELD,JOINT_UQ));
     servo::ControlPair pair;
     pair.first(0, 0x47ff0000, 0xfffffff0);
     assert(pair.accept(0x47ff0000, 1000, false)); // DWT 回绕

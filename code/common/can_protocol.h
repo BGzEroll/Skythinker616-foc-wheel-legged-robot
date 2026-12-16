@@ -13,11 +13,12 @@ enum {
     FEEDBACK_BASE = 0x110, SLOT_COUNT = 6, CONTROL_ENABLE = 1, WHEEL_SPEED = 2,
     JOINT_FIELD = 0x40, FIXED_BALANCE = JOINT_FIELD | WHEEL_SPEED | CONTROL_ENABLE,
     VMC_BALANCE = FIXED_BALANCE | 4,  /* 0x47，幅值每单位 4 个 PWM 计数 */
+    JOINT_UQ = 0x48, UQ_BALANCE = JOINT_UQ | WHEEL_SPEED | CONTROL_ENABLE,
     MAX_IMAGE = 28664
 };
 
 typedef struct {
-    uint16_t joint[2];  /* 联合帧高字节相位，低字节幅值，其他模式填零 */
+    int16_t joint[2];  /* 0x48/0x4B 前后关节 Uq，单位为 PWM 计数 */
     int16_t wheel;  /* WHEEL_SPEED 置位时为 0.01 rad/s */
     uint8_t sequence, flags;
 } ControlFrame;

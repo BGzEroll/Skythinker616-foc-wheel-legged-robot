@@ -153,21 +153,24 @@ extern "C" void USB_LP_CAN1_RX0_IRQHandler(void)
             value = pair.joints;
         }
         unsigned flags = control >> 24;
-        bool balance = flags == FIXED_BALANCE || flags == VMC_BALANCE;
-        bool field = (flags == JOINT_FIELD || balance) && !wheel_slot(slot);
-        if (field && configured) {
+        bool fixed_balance = flags == FIXED_BALANCE || flags == VMC_BALANCE;
+        bool uq = flags == JOINT_UQ || flags == UQ_BALANCE;
+        bool joint_mode = (flags == JOINT_FIELD || fixed_balance || uq) && !wheel_slot(slot);
+        if (joint_mode && configured) {
             unsigned index = (slot-1)%3;
             uint16_t joint = value >> (16*index);
-            if (balance) motor_field(joint & 0xff00, (joint & 255) * (flags == VMC_BALANCE ? 4u : 2u));
+            if (uq) motor_uq(int16_t(joint));
+            else if (fixed_balance) motor_field(joint & 0xff00, (joint & 255) * (flags == VMC_BALANCE ? 4u : 2u));
             else motor_field(joint, 2u * ((control >> (8*index)) & 255));
         } else if (wheel_slot(slot)) {
+            bool balance = fixed_balance || flags == UQ_BALANCE;
             motor_command(slot, int16_t(control), balance ? CONTROL_ENABLE | WHEEL_SPEED : flags);
         } else motor_stop();
 
         WheelFeedback feedback = motor_feedback(seq);
         uint32_t low;
         __builtin_memcpy(&low, &feedback.encoder, sizeof low);
-        bool extended = field || (wheel_slot(slot) && (flags & WHEEL_SPEED));
+        bool extended = joint_mode || (wheel_slot(slot) && (flags & WHEEL_SPEED));
         if (CAN1->TSR & CAN_TSR_TME0)
             transmit((FEEDBACK_BASE + slot - 1) << 21, low, feedback.drive, extended ? 8 : 4);
         else ++dropped;

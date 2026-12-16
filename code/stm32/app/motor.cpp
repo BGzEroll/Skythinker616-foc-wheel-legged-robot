@@ -2,6 +2,7 @@
 #include "encoder.h"
 #include "motor.h"
 #include "foc.h"
+#include "commutation.h"
 #include "servo.h"
 
 namespace {
@@ -9,7 +10,11 @@ using namespace servo;
 static_assert(period == 2*PWM_TOP);
 VelocityPI pi;
 unsigned drive_slot, field_limit, lead_cycles;
-int direction, zero, phase_scale, v_max;
+foc::Commutation commutation;
+enum class Mode { wheel, joint, field };
+volatile Mode mode;
+bool calibrated;
+int v_max;
 volatile unsigned blink_ms, timeout, armed_trace;
 volatile int target;
 volatile uint32_t field;
@@ -64,20 +69,24 @@ void motor_config(unsigned slot, const Params *p)
 {
     motor_stop();
     drive_slot = field_limit = 0;
+    calibrated = false;
     if (!p) return;
     const auto *v = p->v;
     encoder_configure(v[P_PLL], v[P_SF], v[P_FTH], wheel_slot(slot));
     if (wheel_slot(slot)) {
         if (!v[P_DIR]) return;
-        direction = v[P_DIR];
-        zero = v[P_ZERO];
-        phase_scale = v[P_POLES]*16;
+        commutation = foc::Commutation::wheel(v);
+        mode = Mode::wheel;
         pi.configure(v);
         v_max = v[P_VMAX];
         lead_cycles = v[P_LEAD]*64;
         drive_slot = slot;
     } else {
         field_limit = v[P_UMAX];
+        commutation = foc::Commutation::joint(slot);
+        const auto *uid = reinterpret_cast<const volatile uint32_t *>(UID_BASE);
+        const auto &expected = motor_uid[slot-1];
+        calibrated = uid[0]==expected.word[0] && uid[1]==expected.word[1] && uid[2]==expected.word[2];
     }
     GPIOA->CRL = (GPIOA->CRL & ~0xfffu) | 0xaaa;
 }
@@ -92,13 +101,32 @@ static void refresh()
     __enable_irq();
 }
 
+// 关节的零幅立即断驱。非零命令跨模式时先停机，须用零幅解除。
+static bool joint_ready(Mode next, int counts)
+{
+    if (!counts) motor_trip(Fault::none);
+    else if (counts > int(field_limit) || counts < -int(field_limit) ||
+             (next == Mode::joint && !calibrated) || (timeout && next != mode))
+        motor_trip(Fault::command);
+    else if (!encoder_configured()) motor_trip(Fault::encoder);
+    else if (fault == Fault::none) {
+        mode = next;
+        return true;
+    }
+    return false;
+}
+
 void motor_field(uint16_t phase, unsigned counts)
 {
-    if (!counts) return motor_trip(Fault::none);
-    if (counts > field_limit) return motor_trip(Fault::command);
-    if (!encoder_configured()) return motor_trip(Fault::encoder);
-    if (fault != Fault::none) return;
+    if (!joint_ready(Mode::field, counts)) return;
     field = (counts<<16) | phase;
+    refresh();
+}
+
+void motor_uq(int16_t counts)
+{
+    if (!joint_ready(Mode::joint, counts)) return;
+    target = int(counts)*256;
     refresh();
 }
 
@@ -115,6 +143,21 @@ void motor_command(unsigned slot, int ref, unsigned flags)
     }
     target = ref * 65536 / 100;
     refresh();
+}
+
+// 写完三相后的统计与识别灯留在 Flash，节约台架版 SRAM。
+static __attribute__((noinline)) void record(bool wheel)
+{
+    if (wheel && timeout) {
+        ++pi_count;
+        if (duty > peak_pos) peak_pos = duty;
+        if (duty < peak_neg) peak_neg = duty;
+        if (duty == pi.max_q8 || duty == -pi.max_q8) ++saturated;
+    }
+    if (++ticks % (hz/1000) == 0 && blink_ms) {
+        --blink_ms;
+        GPIOB->BSRR = (blink_ms / 125) % 2 ? 1u << 15 : 1u << 31;
+    }
 }
 
 extern "C" __attribute__((section(".ramfunc"))) void TIM2_IRQHandler()
@@ -134,16 +177,15 @@ extern "C" __attribute__((section(".ramfunc"))) void TIM2_IRQHandler()
         else if (!encoder_configured() || age >= stale) motor_trip(Fault::encoder);
         else if (r.speed > limit || r.speed < -limit) motor_trip(Fault::speed);
         else if (!--timeout) motor_trip(Fault::timeout);
-        else if (wheel) {
-            duty = pi.step(target, r.speed);
-            // rate 为 Q12 计数/ms。最大预测时间 1.5 ms。
-            int horizon = ((age + lead_cycles)*64 + 500)/1000;
-            int angle = r.angle + ((r.rate*horizon + 2048) >> 12);
-            phase = direction * (int((unsigned(angle)*phase_scale + 2048) >> 12) + 16384) - zero;
-        } else {
+        else if (mode == Mode::field) {
             uint32_t v = field;
             phase = uint16_t(v);
             duty = int(v >> 16)*256;
+        } else {
+            duty = wheel ? pi.step(target, r.speed) : target;
+            // 关节只外推到下一 PWM 中点，扣除已消耗的入口时间。
+            unsigned lead = wheel ? lead_cycles : unsigned(window - latency + PWM_TOP);
+            phase = commutation.phase(foc::predict(r, age + lead));
         }
     }
     if (timeout) foc::modulate(phase, duty);
@@ -161,16 +203,7 @@ extern "C" __attribute__((section(".ramfunc"))) void TIM2_IRQHandler()
     if (previous && gap > max_gap) max_gap = gap;
     previous = start;
     if (latency >= 0 && write > max_write) max_write = write;
-    if (wheel && timeout) {
-        ++pi_count;
-        if (duty > peak_pos) peak_pos = duty;
-        if (duty < peak_neg) peak_neg = duty;
-        if (duty == pi.max_q8 || duty == -pi.max_q8) ++saturated;
-    }
-    if (++ticks % (hz/1000) == 0 && blink_ms) {
-        --blink_ms;
-        GPIOB->BSRR = (blink_ms / 125) % 2 ? 1u << 15 : 1u << 31;
-    }
+    record(wheel);
     const unsigned elapsed = DWT->CYCCNT - start;
     cycles += elapsed;
     if (wheel && running) {
