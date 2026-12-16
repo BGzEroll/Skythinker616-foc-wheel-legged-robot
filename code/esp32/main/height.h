@@ -10,7 +10,7 @@ typedef struct {
 } Height;
 
 static bool height_step(Height *h,int target,const JointCalibration *p,const Sample *prev,
-                        JointFrame cmd[2],PositionLoop *position,
+                        ControlFrame cmd[2],PositionLoop *position,
                         const Attitude *a,bool enabled)
 {
     if(!target && !h->age)return true;

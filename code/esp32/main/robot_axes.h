@@ -16,29 +16,21 @@ static bool identify(void)
     return true;
 }
 
-/* mode 为零时发送原始关节帧，非零时按所选联合帧格式打包轮速与关节。 */
-static bool exchange(unsigned sequence,const JointFrame cmd[2],Sample *r,uint8_t mode)
+/* 500 Hz 的 A、B 两帧共用反馈接收和时限。 */
+static bool exchange_frames(unsigned sequence,const void *a,const void *b,Sample *r,uint8_t flags)
 {
     r->enabled=r->valid=0;
     r->us=esp_timer_get_time();
-    if(mode){
-        for(int j=0;j<2;j++){
-            ControlFrame c={.sequence=sequence,.flags=mode,.wheel=r->ref};
-            c.wheel+=j ? r->differential : -r->differential;
-            for(int k=0;k<2;k++)
-                c.joint[k]=((cmd[j].phase[k]+128)&0xff00)|cmd[j].amplitude[k];
-            if(!can_send(j ? CONTROL_B : CONTROL_A,&c,8))return false;
-        }
-    }else if(!can_send(CONTROL_A,cmd,8)||!can_send(CONTROL_B,cmd+1,8))return false;
-    /* 禁驱动读回分两拍，JOINT_FIELD 读取四关节，WHEEL_SPEED 读取两轮。 */
-    bool read_wheels=!mode && cmd[0].flags==WHEEL_SPEED;
+    if(!can_send(CONTROL_A,a,8) || !can_send(CONTROL_B,b,8))return false;
+    bool combined=flags==UQ_BALANCE || flags==FIXED_BALANCE || flags==VMC_BALANCE;
+    bool read_wheels=flags==WHEEL_SPEED;
     unsigned mask=0;
     while(mask!=63) {
         Frame f;
         if (!can_receive(&f,2000) || (unsigned)esp_timer_get_time()-r->us>=2000) return false;
         unsigned i=f.id-FEEDBACK_BASE;
         if(i>=6 || (f.data[1]>>4)!=(sequence&15))continue;
-        bool extended=mode || (wheel_slot(i+1)==read_wheels);
+        bool extended=combined || (wheel_slot(i+1)==read_wheels);
         if(f.len!=(extended ? 8 : 4))continue;
         WheelFeedback fb={0};
         memcpy(&fb,f.data,extended ? 8 : 4);
@@ -46,7 +38,7 @@ static bool exchange(unsigned sequence,const JointFrame cmd[2],Sample *r,uint8_t
         if(wheel_slot(i+1)){
             r->wheel[i/3]=fb.encoder.speed_centi_rad_s;
             r->duty[i/3]=wheel_duty(fb.drive);
-            if(mode || read_wheels){
+            if(combined || read_wheels){
                 if(wheel_status(fb.drive)&1)r->valid|=16u<<(i/3);
                 if(wheel_status(fb.drive)&128)r->enabled|=16u<<(i/3);
             }
@@ -59,4 +51,19 @@ static bool exchange(unsigned sequence,const JointFrame cmd[2],Sample *r,uint8_t
         mask|=1u<<i;
     }
     return true;
+}
+
+static inline bool exchange(unsigned sequence,const JointFrame cmd[2],Sample *r)
+{
+    return exchange_frames(sequence,cmd,cmd+1,r,cmd[0].flags);
+}
+
+static inline bool exchange_uq(unsigned sequence,ControlFrame cmd[2],Sample *r,bool wheels)
+{
+    for(int j=0;j<2;j++){
+        cmd[j].sequence=sequence;
+        cmd[j].flags=wheels ? UQ_BALANCE : JOINT_UQ;
+        cmd[j].wheel=wheels ? r->ref+(j?r->differential:-r->differential) : 0;
+    }
+    return exchange_frames(sequence,cmd,cmd+1,r,cmd[0].flags);
 }

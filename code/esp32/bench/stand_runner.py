@@ -346,10 +346,10 @@ def trial(station,out,video_python,continuous=False,wheels_only=False,settle=Fal
         if recovery:
             stroke=RECOVERY_MODES[recovery]
         voltages=[3.15,6.69,3.15,3.15] if recovery=='balance' else [4.8]*4
-        packet=encode([359,209,208,174],[0]*4,voltages,[855,3454,509,3690],
+        packet=encode([0]*4,[0]*4,voltages,[855,3454,509,3690],
                       move=stroke,hold=1800,speed_limit=40,vmc_lqi=True)
     elif vmc:
-        packet=encode([359,209,208,174],[0]*4,[3.3]*4,[855,3454,509,3690],move=300,hold=300)
+        packet=encode([0]*4,[0]*4,[3.3]*4,[855,3454,509,3690],move=300,hold=300)
     elif wheels_only:
         packet=encode([0]*4,[0]*4,[0]*4,[855,3454,509,3690],move=1,hold=1800,speed_limit=40)
     else:
@@ -361,7 +361,7 @@ def trial(station,out,video_python,continuous=False,wheels_only=False,settle=Fal
     original=None
     try:
         status=api('status')
-        if status['busy'] or sorted((d['slot'],d['version']) for d in status['devices'])!=[(i,1217) for i in range(1,7)]:
+        if status['busy'] or sorted((d['slot'],d['version']) for d in status['devices'])!=[(i,1248) for i in range(1,7)]:
             raise RuntimeError('六板未就绪')
         before=snapshot(out,'before')
         if not all(s['synced'] and s['active']==s['saved'] for s in before):

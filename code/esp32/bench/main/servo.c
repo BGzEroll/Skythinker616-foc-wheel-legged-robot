@@ -20,9 +20,9 @@ static bool off(void)
     can_flush();
     Sample r={0};
     JointFrame zero[2]={{.flags=JOINT_FIELD},{.flags=JOINT_FIELD}};
-    if(!exchange(0,zero,&r,0) || r.enabled || r.valid!=15)return false;
+    if(!exchange(0,zero,&r) || r.enabled || r.valid!=15)return false;
     zero[0]=zero[1]=(JointFrame){.sequence=1,.flags=WHEEL_SPEED};
-    return exchange(1,zero,&r,0) && !r.enabled && r.valid==48;
+    return exchange(1,zero,&r) && !r.enabled && r.valid==48;
 }
 
 static bool stats(void)
@@ -53,7 +53,7 @@ void app_main(void)
         vTaskDelay(10);
     }
     if(c!='V')return;
-    JointFrame zero[2]={0};
+    ControlFrame zero[2]={0};
     Sample r={0};
     unsigned last=esp_timer_get_time(),peak=0;
     TickType_t tick=xTaskGetTickCount();
@@ -65,7 +65,7 @@ void app_main(void)
         }
         if((unsigned)esp_timer_get_time()-last>250000)break;
         r.ref=steps[i/HOLD];
-        if(!exchange(i,zero,&r,VMC_BALANCE) || r.valid!=63 || (r.enabled&15) ||
+        if(!exchange_uq(i,zero,&r,true) || r.valid!=63 || (r.enabled&15) ||
            (i>=2 && r.enabled!=48))break;
         unsigned elapsed=(unsigned)esp_timer_get_time()-r.us;
         if(elapsed>peak)peak=elapsed;

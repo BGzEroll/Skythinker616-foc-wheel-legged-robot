@@ -18,6 +18,7 @@ enum { RAMP=200, SETTLE=150, MOVE=300, HOLD=300, N=2*(RAMP+SETTLE+MOVE)+HOLD };
 
 /* 仅用于 RAM 试验的串口计划帧。 */
 typedef struct {
+    uint16_t phase[4]; // 固定磁场台架专用，保持串口计划布局
     JointCalibration joints;
     uint16_t move, hold; /* 位置模式时间单位为拍，零 move 加非零限速表示原位锁腿 */
     uint16_t speed_limit; /* 0.01 rad/s，零表示不开轮 */
@@ -26,11 +27,19 @@ typedef struct {
 } Plan;
 _Static_assert(sizeof(Plan)==32, "stand_plan.py frame size");
 
-#ifdef STAND_VMC_LQI
-enum { BENCH_MODE=VMC_BALANCE };
-#else
-enum { BENCH_MODE=FIXED_BALANCE };
-#endif
+/* 仅用于固定磁场锁腿和标定。 */
+static bool exchange_fixed(unsigned seq,const JointFrame cmd[2],Sample *r)
+{
+    ControlFrame frames[2]={0};
+    for(int j=0;j<2;j++){
+        frames[j].sequence=seq;
+        frames[j].flags=FIXED_BALANCE;
+        frames[j].wheel=r->ref+(j?r->differential:-r->differential);
+        for(int k=0;k<2;k++)
+            frames[j].joint[k]=((cmd[j].phase[k]+128)&0xff00)|cmd[j].amplitude[k];
+    }
+    return exchange_frames(seq,frames,frames+1,r,FIXED_BALANCE);
+}
 
 #ifdef STAND_MANUAL_REAR
 /* STM32 的 TIM2 和速度环计数只在复位时清零。只在禁驱动阶段查询。 */
@@ -51,10 +60,13 @@ static void board_counters(void)
         printf("BOARD %d %u %u\n",i+1,ticks,pi);
 #ifdef STAND_RECOVER
         unsigned stats[2];
-        key=4;
-        if(can_request(id,WHEEL_QUERY,&key,2,WHEEL_DATA,&f)){
+        const uint16_t keys[]={1,2,4,9};
+        for(int j=0;j<4;j++){
+            key=keys[j];
+            if(!can_request(id,WHEEL_QUERY,&key,2,WHEEL_DATA,&f))continue;
             memcpy(stats,f.data,sizeof stats);
-            printf("ENCODER %d %u %u\n",i+1,stats[0],stats[1]);
+            if(key==4)printf("ENCODER %d %u %u\n",i+1,stats[0],stats[1]);
+            else printf("TIM2 %d %u %u %u\n",i+1,key,stats[0],stats[1]);
         }
 #endif
     }
@@ -64,7 +76,7 @@ static bool wheels_off(const char *label,const Sample *joints)
 {
     JointFrame zero[2]={{.sequence=1,.flags=WHEEL_SPEED},{.sequence=1,.flags=WHEEL_SPEED}};
     Sample wheels={0};
-    bool ok=exchange(1,zero,&wheels,false);
+    bool ok=exchange(1,zero,&wheels);
     printf("%s %u %u %u %u\n",label,joints->enabled,joints->valid,wheels.enabled,wheels.valid);
     return ok && wheels.enabled==0 && wheels.valid==48;
 }
@@ -104,7 +116,7 @@ static unsigned command(const Plan *p,int i,JointFrame cmd[2])
     for(int j=0;j<4;j++){
         JointFrame *c=&cmd[j/2];
         c->sequence=i;
-        c->phase[j%2]=p->joints.phase[j]+p->joints.travel[j]*f/MOVE;
+        c->phase[j%2]=p->phase[j]+p->joints.travel[j]*f/MOVE;
         c->amplitude[j%2]=p->joints.amplitude[j]*ramp/RAMP;
         if(c->amplitude[j%2])mask|=1u<<j;
     }
@@ -134,7 +146,7 @@ static bool fold(const Plan *p,int i,const Sample *origin,const Sample *r,
         else if(advance< -14000)advance=-14000;
         else trim[j]+=2*error;
         JointFrame *c=&cmd[j/2];
-        c->phase[j%2]=p->joints.phase[j]-224*actual-advance;
+        c->phase[j%2]=p->phase[j]-224*actual-advance;
         c->sequence=i;
         c->amplitude[j%2]=p->joints.amplitude[j]*(t<RAMP?t:RAMP)/RAMP;
     }
@@ -161,7 +173,7 @@ void app_main(void)
     Sample idle={0},start={0};
     for(int k=0;k<60;k++){
         cmd[0].sequence=cmd[1].sequence=k;
-        if(!exchange(k,cmd,&idle,false)||idle.enabled||idle.valid!=15){puts("PREFLIGHT");return;}
+        if(!exchange(k,cmd,&idle)||idle.enabled||idle.valid!=15){puts("PREFLIGHT");return;}
         if(!k)start=idle;
         for(int j=0;j<6;j++)if(!wheel_slot(j+1)&&abs(offset(idle.angle[j],start.angle[j]))>20){
             puts("NOT STILL");return;
@@ -224,12 +236,12 @@ void app_main(void)
        (!continuous && p.speed_limit>200) || p.hold<=150))return;
     if(locked){
         cmd[0].sequence=cmd[1].sequence=0;
-        if(!exchange(0,cmd,&idle,false) || idle.enabled || idle.valid!=15)return;
+        if(!exchange(0,cmd,&idle) || idle.enabled || idle.valid!=15)return;
         /* 参考相位随 AS5600 计数反向变化，每计数 14 极对 × 16。 */
         for(int j=0;j<4;j++){
             int angle=idle.angle[j+j/2];
             if(!p.joints.amplitude[j] || abs(offset(angle,p.joints.travel[j]))>32)return;
-            p.joints.phase[j]-=224*offset(angle,p.joints.travel[j]);
+            p.phase[j]-=224*offset(angle,p.joints.travel[j]);
             p.joints.travel[j]=angle;
         }
     }
@@ -371,10 +383,8 @@ void app_main(void)
             mask|=48;
         }
 #ifdef STAND_VMC_LQI
-        /* 车轮与四关节共用 FIXED_BALANCE 帧。撤掉双轮驱动前也必须清空关节。 */
+        ControlFrame uq[2]={0};
         int k=i-LEG_START;
-        cmd[0].amplitude[0]=cmd[0].amplitude[1]=0;
-        cmd[1].amplitude[0]=cmd[1].amplitude[1]=0;
         float step=0;
         int mv[4]={0};
         if(drive && k>=0 && k<duration){
@@ -384,7 +394,7 @@ void app_main(void)
             step=.001f*p.move*smooth(x);
             float velocity=(t==k?1:-1)*.5f*p.move*6*x*(1-x)/ramp;
             for(int j=0;j<2;j++){
-                if(!leg_output(&legs[j],j,&p.joints,log+(i-1)%total,k,step,velocity,envelope,mv+2*j,cmd+j)){
+                if(!leg_output(&legs[j],j,&p.joints,log+(i-1)%total,k,step,velocity,envelope,mv+2*j,uq+j)){
                     reason=6;goto stop;
                 }
             }
@@ -396,7 +406,13 @@ void app_main(void)
             stopped=i;
             end=i+200;
         }
-        if(!exchange(i,cmd,r,drive?BENCH_MODE:0)){reason=3;break;}
+        bool sent;
+#ifdef STAND_VMC_LQI
+        if(use_lqi)sent=exchange_uq(i,uq,r,drive);
+        else
+#endif
+            sent=drive ? exchange_fixed(i,cmd,r) : exchange(i,cmd,r);
+        if(!sent){reason=3;break;}
         log[i%total]=sample;
         n++;
         /* 四个 TIM2 不同步，每路反馈可能仍是前一拍。 */
@@ -486,7 +502,7 @@ stop:
     }
     vTaskDelay(30);
     can_flush();
-    bool ok=exchange(0,cmd,&idle,false)&&idle.enabled==0&&idle.valid==15;
+    bool ok=exchange(0,cmd,&idle)&&idle.enabled==0&&idle.valid==15;
 #ifdef STAND_MANUAL_REAR
     if(continuous)ok=wheels_off("OFF",&idle) && ok;
 #endif

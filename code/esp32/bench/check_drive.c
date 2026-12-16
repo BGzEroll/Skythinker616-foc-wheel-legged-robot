@@ -49,7 +49,8 @@ bool can_send(unsigned id,const void *bytes,int n){
     if(id==CONTROL_A){mode=c.flags;slot=0;seq=c.sequence;}
     assert(seq==c.sequence && mode==c.flags);
     if(active){
-        assert(mode==VMC_BALANCE);
+        assert(mode==UQ_BALANCE);
+        for(int j=0;j<2;j++)assert(abs(c.joint[j])<=892 && c.joint[j]%4==0);
         assert(abs(c.wheel)<=4000 && c.sequence==(uint8_t)tick);
     }else assert(!(mode&CONTROL_ENABLE));
     return true;

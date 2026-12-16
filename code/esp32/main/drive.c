@@ -29,7 +29,7 @@ static const char *prepare(Status *s,Sample *idle,int *changed)
     for(int k=0;k<60;k++){
         if(drive_target()<0)return "已取消启动";
         JointFrame cmd[2]={{.sequence=k,.flags=JOINT_FIELD},{.sequence=k,.flags=JOINT_FIELD}};
-        if(!exchange(k,cmd,idle,0) || idle->enabled || idle->valid!=15)return "关节预检失败";
+        if(!exchange(k,cmd,idle) || idle->enabled || idle->valid!=15)return "关节预检失败";
         if(!k)start=*idle;
         for(int j=0;j<SLOT_COUNT;j++)if(!wheel_slot(j+1) && abs(offset(idle->angle[j],start.angle[j]))>20)
             return "请等待关节静止";
@@ -68,7 +68,7 @@ static const char *control(Status *s,Sample prev)
             memset(integral,0,sizeof integral);
             heading=park_heading(&a);
         }
-        JointFrame cmd[2]={{.flags=JOINT_FIELD},{.flags=JOINT_FIELD}};
+        ControlFrame cmd[2]={0};
         bool folding=down || i<PARK_FINISH;
         if(folding){
             if(!park_step(k,down,origin,&joints,&prev,&r,cmd,integral))return "折展关节超出工作范围";
@@ -93,7 +93,7 @@ static const char *control(Status *s,Sample prev)
         if(steering)park_steer(&r,&a,heading,k,down);
         bool balancing=i>=PARK_TRANSFER && (!down || k<PARK_LAND);
         if(balancing)wheel_output(&r,feedback.reference,&history,steering,&yaw_origin);
-        if(!exchange(i,cmd,&r,VMC_BALANCE))return "CAN 反馈超时";
+        if(!exchange_uq(i,cmd,&r,true))return "CAN 反馈超时";
         if(r.valid!=63)return "电机反馈无效";
         if((!down || balancing) && i>=PARK_TRANSFER-10 &&
            !wheel_feedback(&feedback,&history,&position,&r,&a,folding,down?k:PARK_END-i) &&
@@ -133,10 +133,10 @@ void drive_run(Status *s)
     vTaskDelay(30);
     can_flush();
     JointFrame zero[2]={{.flags=JOINT_FIELD},{.flags=JOINT_FIELD}};
-    bool off=exchange(0,zero,&idle,0) && !idle.enabled && idle.valid==15;
+    bool off=exchange(0,zero,&idle) && !idle.enabled && idle.valid==15;
     if(!error && !park_aligned(&joints,&idle))error="折腿未到位";
     zero[0]=zero[1]=(JointFrame){.sequence=1,.flags=WHEEL_SPEED};
-    s->drive.off=exchange(1,zero,&idle,0) && !idle.enabled && idle.valid==48 && off;
+    s->drive.off=exchange(1,zero,&idle) && !idle.enabled && idle.valid==48 && off;
     if(s->drive.off){
         s->drive.enabled=0;
         s->drive.wheel=0;

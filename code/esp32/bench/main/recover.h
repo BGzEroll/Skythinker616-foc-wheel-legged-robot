@@ -10,7 +10,7 @@ static bool park_wait(const Plan *p,Sample *current)
             if(ch=='G'){
                 JointFrame zero[2]={{.flags=JOINT_FIELD},{.flags=JOINT_FIELD}};
                 can_flush();
-                return exchange(0,zero,current,false) && current->valid==15 && !current->enabled &&
+                return exchange(0,zero,current) && current->valid==15 && !current->enabled &&
                        park_aligned(&p->joints,current);
             }
             if(ch!='K')return false;
@@ -50,7 +50,7 @@ static bool recover_cycle(const Plan *p,Sample *current)
     enum { CAP=800 };
     Sample *log=calloc(CAP,sizeof(Sample));
     if(!log)return false;
-    JointFrame cmd[2]={{.flags=JOINT_FIELD},{.flags=JOINT_FIELD}};
+    ControlFrame cmd[2]={0};
     unsigned last=esp_timer_get_time();
     TickType_t tick=xTaskGetTickCount();
     int n=0,reason=0;
@@ -195,8 +195,7 @@ static bool recover_cycle(const Plan *p,Sample *current)
                 int q=extension(&p->joints,prev,j);
                 if(q< -36 || q>(moving ? 870 : 36)){reason=7;goto release;}
                 if(abs(prev->speed[j])>250){reason=5;goto release;}
-                cmd[j/2].sequence=i;
-                cmd[j/2].amplitude[j%2]=0;
+                cmd[j/2].joint[j%2]=0;
             }
             if(moving && !stroke_step(&stroke,i,&p->joints,prev,cmd,&position,&r)){reason=6;break;}
         }else if(!folding)for(int j=0;j<4;j++){
@@ -218,14 +217,11 @@ static bool recover_cycle(const Plan *p,Sample *current)
             float effort=.028f*error-damping*sign*prev->speed[j]+integral[j];
             if(fabsf(effort)<peak)integral[j]+=.00033f*error;
             float v=-sign*effort;
-            JointFrame *c=cmd+j/2;
-            c->sequence=i;
-            c->phase[j%2]=p->joints.phase[j]-224*pos+(v<0?-16384:16384);
-            if(j==3 && (mirror || !lift))c->phase[j%2]+=s5_correction(prev->angle[4]);
-            c->amplitude[j%2]=lroundf(fminf(peak,fabsf(v))*smooth(i/80.f)*smooth((unload-i)/100.f)/.030f);
+            int mag=lroundf(fminf(peak,fabsf(v))*smooth(i/80.f)*smooth((unload-i)/100.f)/.030f);
+            cmd[j/2].joint[j%2]=(v<0 ? -4 : 4)*mag;
         }
         bool drive=diagonal || !direct || i>=transfer;
-        if(!exchange(i,cmd,&r,drive?BENCH_MODE:0)){reason=3;break;}
+        if(!exchange_uq(i,cmd,&r,drive)){reason=3;break;}
         log[i%CAP]=r;
         n++;
         if(r.valid!=(drive ? 63 : 15)){reason=4;break;}
@@ -233,7 +229,7 @@ static bool recover_cycle(const Plan *p,Sample *current)
             printf("F %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n",i,r.pitch,(int)(5729.58f*a.roll),
                    extension(&p->joints,&r,0),extension(&p->joints,&r,1),extension(&p->joints,&r,2),extension(&p->joints,&r,3),
                    r.wheel[0],r.wheel[1],r.ref-r.differential,r.ref+r.differential,
-                   cmd[0].amplitude[0],cmd[0].amplitude[1],cmd[1].amplitude[0],cmd[1].amplitude[1],r.duty[0],r.duty[1]);
+                   abs(cmd[0].joint[0])/4,abs(cmd[0].joint[1])/4,abs(cmd[1].joint[0])/4,abs(cmd[1].joint[1])/4,r.duty[0],r.duty[1]);
         if(down && !balancing){vTaskDelayUntil(&tick,2);continue;}
         if(i>=transfer-10){
             if(!wheel_feedback(&feedback,&history,&position,&r,&a,folding,
@@ -260,7 +256,7 @@ static bool recover_cycle(const Plan *p,Sample *current)
             printf("J %d %u %u %u %u %u %u\n",i,r.enabled,r.valid,r.angle[0],r.angle[1],r.angle[3],r.angle[4]);
         if(lift && i%25==0)printf("W %d %d %d\n",i,offset(wheel_zero,prev->angle[wheel]),r.angle[wheel]);
         if((!diagonal && !direct && (lift || i<unload+10)) && i%25==0)printf("A %d %d\n",i,(int)(5729.58f*a.roll));
-        if((!diagonal && !direct && (lift || i<unload+10)) && i%25==0)printf("E %d %d %d %d %d\n",i,cmd[0].amplitude[0],cmd[0].amplitude[1],cmd[1].amplitude[0],cmd[1].amplitude[1]);
+        if((!diagonal && !direct && (lift || i<unload+10)) && i%25==0)printf("E %d %d %d %d %d\n",i,abs(cmd[0].joint[0])/4,abs(cmd[0].joint[1])/4,abs(cmd[1].joint[0])/4,abs(cmd[1].joint[1])/4);
         if((!diagonal && !direct && (lift || i<unload+10)) && i%10==0)printf("R %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n",i,r.pitch,r.rate,r.angle[0],r.angle[1],r.angle[3],r.angle[4],r.wheel[0],r.wheel[1],r.ref,r.enabled,r.valid,(int)targets[lift?2:0],(int)targets[1]);
         vTaskDelayUntil(&tick,2);
     }
@@ -268,8 +264,8 @@ release:
     can_send(STOP_ALL,NULL,0);
     vTaskDelay(30);
     can_flush();
-    command(p,0,cmd);
-    bool ok=exchange(0,cmd,&idle,false)&&!idle.enabled&&idle.valid==15;
+    memset(cmd,0,sizeof cmd);
+    bool ok=exchange_uq(0,cmd,&idle,false)&&!idle.enabled&&idle.valid==15;
     ok=wheels_off("OFF",&idle)&&ok;
     if(diagonal && reason==1 && park_tick>=0 && n-park_tick==PARK_FINISH){
         if(!park_aligned(&p->joints,&idle))reason=7;

@@ -2,14 +2,14 @@
 
 #ifdef STAND_VMC
 static bool probe_output(LegState *s,int side,const JointCalibration *p,const Sample *r,
-                         int tick,float step,float envelope,int volts[2],JointFrame *out)
+                         int tick,float step,float envelope,int volts[2],ControlFrame *out)
 {
     float u,d;
     if(!leg_measure(s,side,p,r,tick,&u,&d))return false;
     float len=s->length,a=s->angle;
     float push=fminf(5400*step, 3.24f+300*(step-.0006f))+1700*(s->length0+step-len)-14*s->dl;
     float swing=len*len*(1200*(s->angle0-a)-10*s->da);
-    return leg_voltage(side,p,r,u,d,swing,push,15,envelope,volts,out);
+    return leg_voltage(side,p,u,d,swing,push,15,envelope,volts,out);
 }
 
 static void vmc_probe(const Plan *p,Sample idle)
@@ -20,7 +20,7 @@ static void vmc_probe(const Plan *p,Sample idle)
     Sample *log=calloc(N,sizeof(Sample));
     if(!log)return;
     LegState legs[2]={0};
-    JointFrame cmd[2]={{.flags=JOINT_FIELD},{.flags=JOINT_FIELD}};
+    ControlFrame cmd[2]={0};
     int n=0,reason=0;
     unsigned last=esp_timer_get_time(),prev=0;
     TickType_t tick=xTaskGetTickCount();
@@ -38,13 +38,12 @@ static void vmc_probe(const Plan *p,Sample idle)
         int mv[4];
         unsigned mask=0;
         for(int j=0;j<2;j++){
-            cmd[j].sequence=i;
             if(!probe_output(&legs[j],j,&p->joints,i?r-1:&idle,i,step,envelope,mv+2*j,cmd+j)){
                 reason=6;goto off;
             }
         }
         for(int j=0;j<4;j++)if(mv[j])mask|=1u<<j;
-        if(!exchange(i,cmd,r,false)){reason=3;break;}
+        if(!exchange_uq(i,cmd,r,false)){reason=3;break;}
         n++;
         if(r->valid!=15 || ((r->enabled^mask)&(r->enabled^prev))){reason=4;break;}
         prev=mask;
@@ -68,8 +67,8 @@ off:
     can_send(STOP_ALL,NULL,0);
     vTaskDelay(30);
     can_flush();
-    command(p,0,cmd);
-    bool ok=exchange(0,cmd,&idle,false)&&!idle.enabled&&idle.valid==15;
+    memset(cmd,0,sizeof cmd);
+    bool ok=exchange_uq(0,cmd,&idle,false)&&!idle.enabled&&idle.valid==15;
     ok=wheels_off("OFF",&idle)&&ok;
     printf("STOP %d %d %d",n,ok,reason);angles(&idle);
     for(int i=0;i<n;i++){

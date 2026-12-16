@@ -16,7 +16,7 @@ static void check_height(const JointCalibration *p)
     PositionLoop loop=balance_loop;
     Sample sample={0};
     for(int j=0;j<4;j++)sample.angle[j+j/2]=p->travel[j];
-    JointFrame cmd[2]={0};
+    ControlFrame cmd[2]={0};
     for(int k=0;k<13000;k++){
         int target=k<600?25:k<5500?75:k<8700?37:0;
         memset(cmd,0,sizeof cmd);
@@ -33,8 +33,8 @@ static void check_height(const JointCalibration *p)
         double q=atan2(d,-.03)-acos((r*r+.05*.05-.105*.105)/(.1*r));
         int delta=lround((q+.154685)*4096/(2*M_PI));
         for(int j=0;j<4;j++){
-            int amp=cmd[j/2].amplitude[j%2];
-            assert(amp<=p->amplitude[j] && (h.age || !amp));
+            int amp=abs(cmd[j/2].joint[j%2]);
+            assert(amp<=4*p->amplitude[j] && amp%4==0 && (h.age || !amp));
             sample.angle[j+j/2]=(p->travel[j]+(j==1||j==2?delta:-delta))&4095;
         }
     }
@@ -107,7 +107,7 @@ int main(void)
         assert(stroke_rx(&stroke,'V',2500,0));
         for(size_t k=0;k<sizeof plan;k++)assert(stroke_rx(&stroke,((uint8_t *)&plan)[k],2500,0));
         assert(stroke.plan.mm==mm && stroke.start==2500);
-        JointFrame frame[2]={0};
+        ControlFrame frame[2]={0};
         int ramp=plan.ramp, duration=2*(SETTLE+ramp+250)+500;
         PositionLoop loop=balance_loop;
         Balance b={.evaluations=4000,.aligned_angle=-.04f};
@@ -132,8 +132,8 @@ int main(void)
                 LegState *leg=stroke.legs+j;
                 peak=fmaxf(peak,fabsf(leg->length-leg->length0-step));
                 for(int k=0;k<2;k++){
-                    assert(frame[j].amplitude[k]<=plan.amplitude);
-                    if(t<=60)assert(!frame[j].amplitude[k]);
+                    assert(abs(frame[j].joint[k])<=4*plan.amplitude);
+                    if(t<=60)assert(!frame[j].joint[k]);
                 }
             }
             float v=position_lqi(&loop,&b,&a,u,(Motion){0});

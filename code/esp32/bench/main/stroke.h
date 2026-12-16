@@ -40,7 +40,7 @@ static bool stroke_rx(Stroke *s,uint8_t c,int i,int transfer)
     return true;
 }
 
-static bool stroke_step(Stroke *s,int i,const JointCalibration *p,const Sample *prev,JointFrame cmd[2],
+static bool stroke_step(Stroke *s,int i,const JointCalibration *p,const Sample *prev,ControlFrame cmd[2],
                         PositionLoop *position,const Sample *r)
 {
     int k=i-s->start;

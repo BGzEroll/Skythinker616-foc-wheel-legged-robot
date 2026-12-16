@@ -13,7 +13,7 @@ static int extension(const JointCalibration *p,const Sample *s,int j)
 }
 
 static bool park_step(int tick,bool down,const int origin[4],const JointCalibration *p,
-                      const Sample *prev,Sample *r,JointFrame cmd[2],float integral[4])
+                      const Sample *prev,Sample *r,ControlFrame cmd[2],float integral[4])
 {
     float t=(tick-PARK_LEAD)/(float)PARK_RAMP;
     float u=smooth(t);
@@ -31,7 +31,7 @@ static bool park_step(int tick,bool down,const int origin[4],const JointCalibrat
         sync=.045f*(fmaxf(0,skew-140)+fminf(0,skew+90));
     }
     for(int j=0;j<4;j++){
-        int k=j+j/2,sign=j==1||j==2 ? 1:-1;
+        int sign=j==1||j==2 ? 1:-1;
         int q=extension(p,prev,j);
         bool support=sign==1;
         if(q<(support?-145:-1110) || q>(support?1860:280) || abs(prev->speed[j])>1030)return false;
@@ -44,12 +44,9 @@ static bool park_step(int tick,bool down,const int origin[4],const JointCalibrat
         if(j==2)effort+=sync;
         if(fabsf(effort)<peak && (!support || !sync))integral[j]+=.00033f*error;
         float v=-sign*effort;
-        JointFrame *c=cmd+j/2;
-        c->sequence=tick;
-        c->phase[j%2]=p->phase[j]-224*sign*q+(v<0?-16384:16384);
-        if(j==3)c->phase[j%2]+=s5_correction(prev->angle[k]);
         float envelope=smooth(tick/75.f)*smooth((PARK_FINISH-tick)/100.f);
-        c->amplitude[j%2]=lroundf(fminf(peak,fabsf(v))*envelope/.030f);
+        int mag=lroundf(fminf(peak,fabsf(v))*envelope/.030f);
+        cmd[j/2].joint[j%2]=(v<0 ? -4 : 4)*mag;
     }
     return true;
 }
