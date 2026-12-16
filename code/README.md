@@ -7,17 +7,17 @@
 | 工程 | 职责 | 构建产物 |
 |---|---|---|
 | [ESP32-WROOM-32](esp32/README.md) | 内嵌网页、200 Hz 四元数姿态、500 Hz 平衡与关节控制、六板管理 | `esp32/build/wheel_hub.bin` |
-| [STM32F103C6 应用](stm32/app/README.md) | 六板共用 v1.6.1，裸机 C++17、连续测角、20 kHz 速度 PI 与定点调制 | `stm32/app/build/app-1.6.1.bin` |
+| [STM32F103C6 应用](stm32/app/README.md) | 六板共用 v1.7.0，裸机 C++17、连续测角、20 kHz 本地换相与定点调制 | `stm32/app/build/app-1.7.0.bin` |
 | [STM32 引导](stm32/README.md) | 上电引导与 CAN 固件升级 | `stm32/bootloader/build/iap.bin` |
 
-本分支已完成[轮板架空对照](../仿真/matlab/速度伺服.md)及[六板低位起停](../仿真/matlab/六板联调.md)。网页起停、主动调平与全行程的实测来自 v1.5.4。
+本分支已完成[本地换相与 10 mm 升降实测](../仿真/matlab/关节本地FOC.md)。网页起停、主动调平与全行程的实测来自 v1.5.4。
 
 ## 安装与标定
 
 1. 用 ESP-IDF 6.1.1 配置主板 Wi-Fi 并[构建烧录](esp32/README.md#构建与连接)。现有主板升级前可在「电机参数」导出整车配置。不要公开包含 Wi-Fi 凭据的镜像。
 2. 使用 Arm GNU 工具链执行 `make -C code/stm32/app`。新板先备份 Flash，执行 `make -C code/stm32/bootloader`，用 SWD [安装引导](stm32/README.md#构建与安装)。已有引导的电机板直接从主板网页上传应用。
 3. 通过「闪灯」核对槽位。S1–S3 为左前关节、左后关节、左轮，S4–S6 为右前关节、右后关节、右轮。恢复本车对应的参数并核对两轮机械方向。
-4. 本车六板 UID、关节电角和低位计数见[整车标定](esp32/main/robot_config.h)，S5 使用[补偿表](esp32/main/joint_phase.h)。更换板卡或改变连杆装配后需要重新核对标定。新绑定只确定位置。
+4. 本车[六板 UID 与低位计数](common/motors.h)由两端共用。关节[电角映射](stm32/app/commutation.h)和 [S5 补偿表](stm32/app/joint_phase.h)在 STM32 端。更换板卡或改变连杆装配后需要重新核对标定。新绑定只确定位置。
 
 ## 验证
 
