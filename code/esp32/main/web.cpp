@@ -72,7 +72,13 @@ static esp_err_t status(httpd_req_t *r)
                  1000*d->demand,deg*d->demand_yaw,d->command_age,d->peak_compute_us,d->peak_can_us,d->peak_tick_us,d->saturated,
                  deg*d->leg_swing[0],deg*d->leg_swing[1],deg*d->leg_swing_rate[0],deg*d->leg_swing_rate[1],
                  1000*d->leg_rate[0],1000*d->leg_rate[1]);
-    p += sprintf(p,"\"late\":%u,\"overrun\":%u,",s.late,s.overrun);
+    p += sprintf(p,"\"stop_check\":{\"reason\":\"%s\",\"invalid\":%u,\"valid\":%u,\"attempts\":%u,\"boards\":[",
+                 d->reason?d->reason:"",d->invalid_mask,d->off_valid,d->off_attempts);
+    for(int i=0;i<SLOT_COUNT;i++){
+        const auto &m=d->motor[i];
+        p += sprintf(p,"%s[%u,%u,%u,%u]",i?",":"",m.fault,m.missed,m.rejected,m.timeouts);
+    }
+    p += sprintf(p,"]},\"late\":%u,\"overrun\":%u,",s.late,s.overrun);
     p += sprintf(p,"\"cycles\":%u,\"us\":%u,\"slots\":[",s.cycles,s.elapsed_us);
     for (int i=0;i<SLOT_COUNT;i++)
         p += sprintf(p,"%s{\"uid\":\"" UID_FMT "\",\"count\":%u,\"angle\":%d,\"speed\":%d}",

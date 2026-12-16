@@ -124,7 +124,10 @@ static const char *control(Status *s,Sample prev)
         if(balancing)controller.output(r,steering,*d);
         if(!exchange_uq(i,cmd,&r,true))return "CAN 反馈超时";
         unsigned received=esp_timer_get_time();
-        if(r.valid!=63)return "电机反馈无效";
+        if(r.valid!=63){
+            d->invalid_mask=63^r.valid;
+            return "电机反馈无效";
+        }
         if((!down || balancing) && i>=PARK_TRANSFER-10 &&
            !controller.feedback(r,a,height,folding,down?k:PARK_END-i,steering,goal<0,*d) &&
            i>=PARK_TRANSFER-1)return "轮速与姿态时间未对齐";
@@ -151,6 +154,63 @@ static const char *control(Status *s,Sample prev)
     }
 }
 
+// STOP_ALL 立即断驱。零指令会解除板上故障锁存，须在此之前保存原始故障码。
+static void read_diagnostics(DriveStatus &d)
+{
+    for(int i=0;i<SLOT_COUNT;i++){
+        auto read=[i](uint16_t key,unsigned &a,unsigned &b){
+            Frame reply;
+            if(can_request(uid_address(motor_uid[i]),WHEEL_QUERY,&key,2,WHEEL_DATA,&reply) && reply.len==8){
+                memcpy(&a,reply.data,4);
+                memcpy(&b,reply.data+4,4);
+            }else a=b=UINT32_MAX;
+        };
+        unsigned ignored;
+        auto &m=d.motor[i];
+        read(9,ignored,m.fault);
+        read(1,ignored,m.missed);
+        read(11,m.rejected,m.timeouts);
+    }
+}
+
+// 一次确认必须同时拿到新鲜的关节、轮板状态。只重发禁驱动帧，不重试运动。
+static void confirm_stop(DriveStatus &d,Sample &idle)
+{
+    d.off=false;
+    for(unsigned n=0;n<3;n++){
+        if(n)vTaskDelay(20);
+        can_flush();
+        uint8_t k=2*n;
+        JointFrame joints_off[2]={{.sequence=k,.flags=JOINT_FIELD},{.sequence=k,.flags=JOINT_FIELD}};
+        ++k;
+        JointFrame wheels_off[2]={{.sequence=k,.flags=WHEEL_SPEED},{.sequence=k,.flags=WHEEL_SPEED}};
+        d.off_attempts=n+1;
+        d.off_valid=0;
+        if(!exchange(k-1,joints_off,&idle))continue;
+        int enabled=idle.enabled;
+        d.off_valid=idle.valid;
+        if(!exchange(k,wheels_off,&idle))continue;
+        d.enabled=enabled|idle.enabled;
+        d.off_valid|=idle.valid;
+        if(!d.enabled && d.off_valid==63){
+            d.off=true;
+            d.wheel=d.turn=d.demand=d.demand_yaw=d.speed=d.yaw_rate=0;
+            d.coupled=false;
+            return;
+        }
+    }
+}
+
+void drive_check_idle(DriveStatus *d)
+{
+    Sample idle{};
+    can_send(STOP_ALL,NULL,0);
+    vTaskDelay(25);
+    if(!identify()){d->off=false;return;}
+    if(d->phase!=DRIVE_FAULT)read_diagnostics(*d);
+    confirm_stop(*d,idle);
+}
+
 void drive_run(Status *s)
 {
     int changed=0;
@@ -166,21 +226,14 @@ void drive_run(Status *s)
     can_send(STOP_ALL,NULL,0);
     vTaskDelay(30);
     can_flush();
-    JointFrame zero[2]={{.flags=JOINT_FIELD},{.flags=JOINT_FIELD}};
-    bool off=exchange(0,zero,&idle) && !idle.enabled && idle.valid==15;
-    if(!error && !park_aligned(&joints,&idle))error="折腿未到位";
-    zero[0]=zero[1]=(JointFrame){.sequence=1,.flags=WHEEL_SPEED};
-    s->drive.off=exchange(1,zero,&idle) && !idle.enabled && idle.valid==48 && off;
-    s->drive.mobile=false;
-    if(s->drive.off){
-        s->drive.enabled=0;
-        s->drive.wheel=s->drive.turn=0;
-        s->drive.demand=s->drive.demand_yaw=0;
-        s->drive.speed=s->drive.yaw_rate=0;
-        s->drive.coupled=false;
-    }
+    auto &d=s->drive;
+    d.mobile=false;
+    if(changed==SLOT_COUNT-1)read_diagnostics(d);
+    confirm_stop(d,idle);
+    if(!error && d.off && !park_aligned(&joints,&idle))error="折腿未到位";
     for(int i=0;i<changed;i++)
-        if(!wheel_slot(i+1) && !transfer_params(s,i,s->setup.saved+i))error="关节参数恢复失败";
+        if(!wheel_slot(i+1) && !transfer_params(s,i,s->setup.saved+i) && !error)error="关节参数恢复失败";
+    d.reason=error;
     if(!s->drive.off)error="六轴断驱回读失败";
     s->drive.phase=error?DRIVE_FAULT:DRIVE_IDLE;
     s->message=error?error:s->drive.align_only?"已归位断驱":"已折腿停车";

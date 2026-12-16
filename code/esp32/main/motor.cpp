@@ -263,6 +263,7 @@ static void worker(void *arg)
             drive_run(&live);
             break;
         case SAMPLE:
+            drive_check_idle(&live.drive);
             sample();
             live.message = live.cycles == 1000 ? "零电压测试完成" : "发送超时";
             break;

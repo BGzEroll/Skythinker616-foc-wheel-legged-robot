@@ -29,6 +29,12 @@ bool transfer_params(Status *s,int i,const Params *write){
 bool matches_lqr(int s,UID u,const Params *p){
     return wheel_slot(s) && uid_equal(u,motor_uid[s-1]) && p->v[P_MECH_DIR]==1;
 }
+bool can_request(unsigned id,unsigned cmd,const void *data,int n,unsigned response,Frame *f){
+    (void)id;(void)data;
+    assert(!active && cmd==WHEEL_QUERY && n==2 && response==WHEEL_DATA);
+    *f=(Frame){.len=8};
+    return true;
+}
 bool can_identity(unsigned id,UID *uid){
     for(int i=0;i<SLOT_COUNT;i++)if(uid_address(state.setup.binding[i])==id){*uid=state.setup.binding[i];return true;}
     return false;
@@ -61,7 +67,7 @@ static float smooth(float x){
 }
 bool can_receive(Frame *f,int64_t us){
     assert(us==2000);
-    if(scenario==BUS_TIMEOUT && tick==3750 && active)return false;
+    if(scenario==BUS_TIMEOUT && tick==3750 && (active || seq==0))return false;
     int i=slot++,j=i-i/3;
     bool wheel=wheel_slot(i+1);
     float q;
@@ -119,7 +125,9 @@ int main(void){
         }
         drive_run(&state);
         printf("drive: %s, ticks=%u, off=%d\n",state.message,state.drive.ticks,state.drive.off);
-        assert(state.drive.off && !active && apps==8);
+        assert(state.drive.off && !active && apps==8 && state.drive.off_valid==63);
+        assert(state.drive.off_attempts==(scenario==BUS_TIMEOUT?2u:1u));
+        if(scenario==BUS_TIMEOUT)assert(!strcmp(state.drive.reason,"CAN 反馈超时"));
         assert(!memcmp(state.active,state.setup.saved,sizeof state.active));
         bool fault=scenario==ESTOP || scenario==BUS_TIMEOUT || scenario==SPEED;
         assert(state.drive.peak_speed==270 && state.drive.peak_slot==4);

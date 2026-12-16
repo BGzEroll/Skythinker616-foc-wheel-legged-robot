@@ -54,6 +54,9 @@ typedef struct {
     bool mobile, coupled, align_only;
     unsigned command_age;
     bool off;
+    unsigned invalid_mask, off_valid, off_attempts;
+    const char *reason;
+    struct { unsigned fault, missed, rejected, timeouts; } motor[6];
 } DriveStatus;
 
 typedef struct {
@@ -106,6 +109,7 @@ bool request_motion(MotionRequest request);
 bool take_motion(MotionRequest *request);
 void set_level(bool enabled);
 void drive_run(Status *s);
+void drive_check_idle(DriveStatus *d);
 bool transfer_params(Status *s,int i,const Params *write);
 bool submit(const Job *job);
 void snapshot(Status *out);
