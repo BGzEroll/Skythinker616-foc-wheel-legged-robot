@@ -78,7 +78,7 @@ static esp_err_t status(httpd_req_t *r)
                  s.test_slot,s.profile,s.rows,s.dma_rows,s.stopped);
     for (int j=0;j<2;j++) {
         p += sprintf(p,"%s[",j?",":"");
-        for (int k=0;k<9;k++)
+        for (int k=0;k<MOTOR_STATS;k++)
             p += sprintf(p,"%s[%lu,%lu]",k?",":"",s.stats[j][k][0],s.stats[j][k][1]);
         *p++=']';
     }

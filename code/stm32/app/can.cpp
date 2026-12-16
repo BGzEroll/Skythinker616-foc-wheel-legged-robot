@@ -12,14 +12,15 @@ static uint32_t checksum;
 
 static void parameters(uint32_t low, uint32_t high)
 {
-    union { uint32_t w[2]; ParamFrame f; } packet = {{low,high}};
-    ParamFrame *f=&packet.f;
+    ParamFrame frame;
+    __builtin_memcpy(&frame, &low, sizeof low);
+    frame.value = int32_t(high);
     bool ok=false;
-    if (slot && f->op==PARAM_WRITE && !motor_busy() && param_valid(f->key,f->value)) {
-        staged.v[f->key]=f->value;
-        written |= 1u<<f->key;
+    if (slot && frame.op==PARAM_WRITE && !motor_busy() && param_valid(frame.key,frame.value)) {
+        staged.v[frame.key]=frame.value;
+        written |= 1u<<frame.key;
         ok=true;
-    } else if (slot && f->op==PARAM_APPLY && !motor_busy() && f->key==PARAM_SCHEMA) {
+    } else if (slot && frame.op==PARAM_APPLY && !motor_busy() && frame.key==PARAM_SCHEMA) {
         if (written==(1u<<PARAM_COUNT)-1 && can_crc32(&staged,sizeof staged)==high) {
             for(unsigned i=0;i<PARAM_COUNT;i++) active.v[i]=staged.v[i];
             motor_config(slot,&active);
@@ -28,15 +29,16 @@ static void parameters(uint32_t low, uint32_t high)
             written=0;
         }
         ok=configured && !written && checksum==high;
-    } else if (configured && f->op==PARAM_READ && f->key<PARAM_COUNT) {
-        f->value=active.v[f->key];
+    } else if (configured && frame.op==PARAM_READ && frame.key<PARAM_COUNT) {
+        frame.value=active.v[frame.key];
         ok=true;
-    } else if (configured && f->op==PARAM_CRC && encoder_configured()) {
-        packet.w[1]=checksum;
+    } else if (configured && frame.op==PARAM_CRC && encoder_configured()) {
+        frame.value=int32_t(checksum);
         ok=true;
     }
-    if (!ok) f->op |= PARAM_FAIL;
-    reply(address,PARAM_REPLY,packet.w[0],packet.w[1],8);
+    if (!ok) frame.op |= PARAM_FAIL;
+    __builtin_memcpy(&low, &frame, sizeof low);
+    reply(address, PARAM_REPLY, low, frame.value, 8);
 }
 
 static servo::ControlPair pair;

@@ -178,11 +178,19 @@ static void abort_read()
 
 static void start_read()
 {
-    started = DWT->CYCCNT;
-    state = State::reading;
     DMA1->IFCR = DMA_IFCR_CGIF7;
     DMA1_Channel7->CNDTR = 2;
     DMA1_Channel7->CCR = DMA_CCR_MINC | DMA_CCR_TCIE | DMA_CCR_TEIE | DMA_CCR_EN;
+    // 只等 STOP 的最后几个时钟。异常 BUSY 交回前台超时恢复。
+    unsigned start = DWT->CYCCNT;
+    while (I2C1->SR2 & I2C_SR2_BUSY) {
+        if (DWT->CYCCNT-start >= 128) {
+            DMA1_Channel7->CCR = 0;
+            return;
+        }
+    }
+    started = DWT->CYCCNT;
+    state = State::reading;
     I2C1->CR2 = 32 | I2C_CR2_LAST | I2C_CR2_DMAEN | I2C_CR2_ITEVTEN | I2C_CR2_ITERREN;
     I2C1->CR1 = I2C_CR1_PE | I2C_CR1_ACK | I2C_CR1_START;
 }
@@ -240,18 +248,19 @@ extern "C" void DMA1_Channel7_IRQHandler()
     int raw = ((bytes[0] & 15) << 8) | bytes[1];
     Rotor r = rotor[published];
     unsigned delta = now - r.stamp;
-    // 已经取走两字节。STOP 完成就启动下一帧，让 PLL 与地址传输重叠。
-    if (!releasing && active_filter == int(filter) && !(I2C1->SR2 & I2C_SR2_BUSY))
+    int jump = ((raw - int(r.raw) + 2048) & 4095) - 2048;
+    bool tracking = fresh && delta < servo::stale;
+    if (tracking && !servo::plausible(jump, delta)) {
+        ++errors;
+        ++rejected;
+        return;
+    }
+    // 让下一帧传输与 PLL 重叠。SB/ADDR 优先级高于 DMA，避免地址阶段伸长。
+    if (!releasing && active_filter == int(filter))
         start_read();
-    if (!fresh || delta >= servo::stale) {
+    if (!tracking) {
         observer.reset(r, raw);
     } else {
-        int jump = ((raw - int(r.raw) + 2048) & 4095) - 2048;
-        if (!servo::plausible(jump, delta)) {
-            ++errors;
-            ++rejected;
-            return;
-        }
         observer.update(r, raw, delta);
         if (delta > longest) longest = delta;
         if (jump) ++changed;

@@ -26,12 +26,12 @@ int main(void)
     pi.configure(p.v);
     for (int sign : {1, -1}) {
         pi.reset();
-        for (int i=0; i<servo::hz/1000; ++i) pi.step(sign*65536);
+        for (int i=0; i<servo::hz/1000; ++i) pi.step(sign*65536, 0);
         assert(abs(pi.integral() - sign*(1<<20)) <= 10);
         int before = pi.integral();
-        assert(pi.step(sign*90*65536) == sign*MOD_LIMIT*256);
+        assert(pi.step(sign*40*65536, -sign*50*65536) == sign*MOD_LIMIT*256);
         assert(pi.integral() == before);
-        pi.step(-sign*655);
+        pi.step(-sign*655, 0);
         assert(abs(pi.integral()) < abs(before));
     }
     double worst = 0;

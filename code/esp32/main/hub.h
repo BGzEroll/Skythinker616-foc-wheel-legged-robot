@@ -1,4 +1,5 @@
 #pragma once
+enum { MOTOR_STATS = 15 };
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
@@ -48,7 +49,7 @@ typedef struct {
     Params active[SLOT_COUNT];
     bool synced[SLOT_COUNT];
     int rows, test_slot, profile, dma_rows;
-    uint32_t stats[2][9][2];
+    uint32_t stats[2][MOTOR_STATS][2];
     bool stopped;
     Device devices[SLOT_COUNT];
     int count, results;

@@ -50,10 +50,17 @@ def main():
     if test["dma"]:
         raw = request("experiment/dma")
         (args.folder / "dma.csv").write_bytes(raw)
-    if not test["stopped"] or test["rows"] != 3500 or test["dma"] != 768:
+        if test["dma"] != 768 or len(raw.splitlines()) != 769:
+            raise SystemExit("DMA 记录不完整")
+    else:
+        version = next(d["version"] for d in result["devices"] if d["uid"] == wheel["uid"])
+        if version < 1216 or test["stats"][1][5][1]:
+            raise SystemExit("缺少 DMA 记录")
+        print("未启用逐样本记录，保留 500 Hz 反馈")
+    if not test["stopped"] or test["rows"] != 3500:
         raise SystemExit("实验未完成")
     rows = list(csv.DictReader(data.decode().splitlines()))
-    if len(rows) != 3500 or len(raw.splitlines()) != 769 or any(int(r["status"]) != 129 for r in rows[3:]):
+    if len(rows) != 3500 or any(int(r["status"]) != 129 for r in rows[3:]):
         raise SystemExit("检查反馈或下载完整性")
     print("平均 %.2f Hz，最长应答 %d μs" %
           (3499e6 / int(rows[-1]["us"]), max(int(r["reply_us"]) for r in rows)))

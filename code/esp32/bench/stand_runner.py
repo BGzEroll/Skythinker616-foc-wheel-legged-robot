@@ -359,7 +359,7 @@ def trial(station,out,video_python,continuous=False,wheels_only=False,settle=Fal
     original=None
     try:
         status=api('status')
-        if status['busy'] or sorted((d['slot'],d['version']) for d in status['devices'])!=[(i,1188) for i in range(1,7)]:
+        if status['busy'] or sorted((d['slot'],d['version']) for d in status['devices'])!=[(i,1216) for i in range(1,7)]:
             raise RuntimeError('六板未就绪')
         before=snapshot(out,'before')
         if not all(s['synced'] and s['active']==s['saved'] for s in before):

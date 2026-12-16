@@ -14,7 +14,7 @@ constexpr int limit(int x, int max)
 
 // 输入 Q16 rad/s。积分采用 Q20 计数，保留长时间小误差；输出 Q8。
 class VelocityPI {
-    int kp, ki, slew, imax, sum;
+    int kp, ki, slew, imax, sum, previous, lead;
     static constexpr int scale = 1 << 20;
     static constexpr int per_tick(int value)
     {
@@ -36,14 +36,20 @@ public:
         reset();
     }
 
-    void reset() { sum = 0; }
+    void reset() { sum = previous = lead = 0; }
     int integral() const { return sum; }
 
-    int step(int error)
+    int step(int target, int speed)
     {
+        int error = target - speed;
+        // 仅给 P 支路加指令高通，3.2 ms 衰减，最多等效 0.375 rad/s。
+        // 先限状态再衰减，大阶跃不会留下长尾。积分仍看真实误差。
+        int transient = limit(lead + target - previous, 49152);
+        previous = target;
+        lead = transient - (transient + (transient < 0 ? -63 : 63))/64;
         const int delta = limit((int)((int64_t(error)*ki + 32768) >> 16), slew);
         const int candidate = limit(sum + delta, imax);
-        const int u = (kp*error + ((candidate + 8) >> 4) + 128) >> 8;
+        const int u = (kp*(error + transient/2) + ((candidate + 8) >> 4) + 128) >> 8;
         // 超限时只允许向退出饱和的方向积分。
         if ((u <= max_q8 || delta < 0) && (u >= -max_q8 || delta > 0))
             sum = candidate;

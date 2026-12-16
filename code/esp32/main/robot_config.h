@@ -2,7 +2,7 @@
 #include "hub.h"
 
 /* 校准时的六板顺序。更换板卡或拆装连杆后需要重新标定。 */
-enum { MOTOR_APP_VERSION=(1<<10) | (5<<5) | 4 };  /* v1.5.4 */
+enum { MOTOR_APP_VERSION=(1<<10) | (6<<5) };  /* v1.6.0 */
 static const UID motor_uid[SLOT_COUNT]={
     {{0x05d7ff35,0x37375742,0x43245267}}, {{0x05d8ff33,0x39344147,0x43025180}},
     {{0x05d9ff39,0x39375746,0x43065522}}, {{0x05d9ff32,0x37314e4b,0x43083064}},

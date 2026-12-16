@@ -43,9 +43,9 @@ static bool query(unsigned id, uint16_t key, uint32_t data[2])
     return true;
 }
 
-static bool stats(unsigned id, uint32_t data[9][2])
+static bool stats(unsigned id, uint32_t data[MOTOR_STATS][2])
 {
-    for (int i=0;i<9;i++)
+    for (int i=0;i<MOTOR_STATS;i++)
         if (i!=6 && !query(id,i,data[i])) return false;
     return true;
 }

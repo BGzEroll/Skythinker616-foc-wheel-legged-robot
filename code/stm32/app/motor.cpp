@@ -135,7 +135,7 @@ extern "C" __attribute__((section(".ramfunc"))) void TIM2_IRQHandler()
         else if (r.speed > limit || r.speed < -limit) motor_trip(Fault::speed);
         else if (!--timeout) motor_trip(Fault::timeout);
         else if (wheel) {
-            duty = pi.step(target - r.speed);
+            duty = pi.step(target, r.speed);
             // rate 为 Q12 计数/ms。最大预测时间 1.5 ms。
             int horizon = ((age + lead_cycles)*64 + 500)/1000;
             int angle = r.angle + ((r.rate*horizon + 2048) >> 12);
