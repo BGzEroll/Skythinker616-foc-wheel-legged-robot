@@ -17,8 +17,8 @@ static QueueHandle_t latest;
 
 static void imu_task(void *arg)
 {
-    i2c_master_bus_config_t cfg={.i2c_port=0,.sda_io_num=21,.scl_io_num=22,
-        .clk_source=I2C_CLK_SRC_DEFAULT,.glitch_ignore_cnt=7,.flags.enable_internal_pullup=true};
+    i2c_master_bus_config_t cfg={.i2c_port=0,.sda_io_num=GPIO_NUM_21,.scl_io_num=GPIO_NUM_22,
+        .clk_source=I2C_CLK_SRC_DEFAULT,.glitch_ignore_cnt=7,.flags={.enable_internal_pullup=true}};
     i2c_device_config_t dev={.dev_addr_length=I2C_ADDR_BIT_LEN_7,.device_address=0x68,.scl_speed_hz=400000};
     if(i2c_new_master_bus(&cfg,&bus)!=ESP_OK || i2c_master_bus_add_device(bus,&dev,&mpu)!=ESP_OK){
         vTaskDelete(NULL);
@@ -44,7 +44,7 @@ static void imu_task(void *arg)
     }
     vTaskDelay(pdMS_TO_TICKS(20));
     TickType_t tick=xTaskGetTickCount();
-    Attitude a={0};
+    Attitude a={};
     for(;;){
         uint8_t raw[14];
         if(read_bytes(0x3b,raw,sizeof raw)){
@@ -73,5 +73,5 @@ void balance_start(void)
 
 void balance_read(Attitude *a)
 {
-    if(!xQueuePeek(latest,a,0) || (uint32_t)esp_timer_get_time()-a->stamp>15000)*a=(Attitude){0};
+    if(!xQueuePeek(latest,a,0) || (uint32_t)esp_timer_get_time()-a->stamp>15000)*a=Attitude{};
 }

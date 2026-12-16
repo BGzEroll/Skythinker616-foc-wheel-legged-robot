@@ -9,7 +9,7 @@
 static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     if (base == IP_EVENT) {
-        ip_event_got_ip_t *ip = data;
+        auto *ip = static_cast<ip_event_got_ip_t *>(data);
         ESP_LOGI("hub", "http://" IPSTR "/", IP2STR(&ip->ip_info.ip));
     } else if (id == WIFI_EVENT_STA_START || id == WIFI_EVENT_STA_DISCONNECTED) {
         esp_wifi_connect();

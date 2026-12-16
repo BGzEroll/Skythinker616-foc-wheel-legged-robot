@@ -1,5 +1,7 @@
 #include <stdlib.h>
-#include <stdatomic.h>
+#include <atomic>
+using std::atomic_int;
+using std::atomic_bool;
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
@@ -30,7 +32,7 @@ bool drive_command(int target)
     xSemaphoreGive(lock);
     return ok;
 }
-static const UID empty;
+static constexpr UID empty{};
 
 void motor_publish(void)
 {
@@ -54,7 +56,7 @@ bool submit(const Job *job)
     if (ok) {
         if (job->action==DRIVE){
             atomic_store(&requested,25);
-            view.drive=(DriveStatus){.phase=DRIVE_PREPARE};
+            view.drive=DriveStatus{.phase=DRIVE_PREPARE};
         }
         if (job->action==EXPERIMENT) prepare_test();
         view.busy = true;
@@ -81,7 +83,7 @@ static void discover(void)
 {
     unsigned ids[SLOT_COUNT];
     DeviceInfo info[SLOT_COUNT];
-    bool duplicate[SLOT_COUNT] = {0};
+    bool duplicate[SLOT_COUNT] = {};
     int n = 0;
     can_flush();
     uint8_t zero = 0;
@@ -104,7 +106,7 @@ static void discover(void)
         UID uid;
         if (!can_identity(ids[i], &uid)) continue;
         Device *d = &live.devices[live.count++];
-        *d = (Device){uid,info[i],duplicate[i]};
+        *d = Device{uid,info[i],duplicate[i]};
         if (!d->conflict && d->info.app && d->info.slot != bound(uid))
             can_describe(ids[i], ASSIGN_SLOT, bound(uid), &d->info);
     }
@@ -129,7 +131,7 @@ static bool assign(UID uid, int slot)
 static bool tick(gptimer_handle_t timer, const gptimer_alarm_event_data_t *event, void *task)
 {
     BaseType_t wake = pdFALSE;
-    vTaskNotifyGiveFromISR(task,&wake);
+    vTaskNotifyGiveFromISR(static_cast<TaskHandle_t>(task),&wake);
     return wake == pdTRUE;
 }
 
@@ -141,7 +143,7 @@ void period_start(void)
         .clk_src=GPTIMER_CLK_SRC_DEFAULT,.direction=GPTIMER_COUNT_UP,.resolution_hz=1000000
     };
     const gptimer_event_callbacks_t cb = {.on_alarm=tick};
-    const gptimer_alarm_config_t alarm = {.alarm_count=2000,.flags.auto_reload_on_alarm=true};
+    const gptimer_alarm_config_t alarm = {.alarm_count=2000,.flags={.auto_reload_on_alarm=true}};
     ESP_ERROR_CHECK(gptimer_new_timer(&cfg,&timer));
     ESP_ERROR_CHECK(gptimer_register_event_callbacks(timer,&cb,xTaskGetCurrentTaskHandle()));
     ESP_ERROR_CHECK(gptimer_set_alarm_action(timer,&alarm));
@@ -168,9 +170,9 @@ static void sample(void)
 {
     memset(live.samples,0,sizeof live.samples);
     live.cycles = live.late = live.overrun = 0;
-    live.balance=(Balance){0};
+    live.balance=Balance{0};
     Attitude a;
-    WheelHistory history={0};
+    WheelHistory history={};
     balance_read(&a);
     unsigned first=a.samples;
     int signs[]={live.active[2].v[P_MECH_DIR],live.active[5].v[P_MECH_DIR]};
@@ -180,7 +182,7 @@ static void sample(void)
     period_start();
     for (int i = 0; i < 1000; i++) {
         uint32_t wheel_us=esp_timer_get_time();
-        ControlFrame cmd = {.sequence = i,.flags=WHEEL_SPEED};
+        ControlFrame cmd = {.sequence = uint8_t(i),.flags=WHEEL_SPEED};
         if (!can_send(CONTROL_A,&cmd,8) || !can_send(CONTROL_B,&cmd,8)) break;
         live.cycles++;
         unsigned wheels=0;
@@ -219,7 +221,7 @@ static void worker(void *arg)
             motor_publish();
             continue;
         }
-        if(j.action==DRIVE)live.drive=(DriveStatus){.phase=DRIVE_PREPARE};
+        if(j.action==DRIVE)live.drive=DriveStatus{.phase=DRIVE_PREPARE};
         live.busy = true;
         live.message = "处理中";
         motor_publish();

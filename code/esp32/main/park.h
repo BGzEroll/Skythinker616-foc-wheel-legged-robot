@@ -17,7 +17,7 @@ static bool park_step(int tick,bool down,const int origin[4],const JointCalibrat
 {
     float t=(tick-PARK_LEAD)/(float)PARK_RAMP;
     float u=smooth(t);
-    float rate=(t>0 && t<1 ? 6*t*(1-t)*500/PARK_RAMP : 0)*(down?-1:1);
+    float rate=(t>0 && t<1 ? 6*t*(1-t)*500/(float)PARK_RAMP : 0)*(down?-1:1);
     /* 两轮绕各自后小腿转动。计入小腿转角后，左右编码器单程约 -4.3、+3.4 rad。 */
     float left=-430*rate*(down?1-origin[1]/1693.f:1)-.09f*prev->duty[0];
     float right=340*rate*(down?1-origin[2]/1666.f:1)-.09f*prev->duty[1];
@@ -90,8 +90,8 @@ static void wheel_output(Sample *r,float reference,const WheelHistory *history,b
 static bool wheel_feedback(Balance *feedback,WheelHistory *history,PositionLoop *position,
                            const Sample *r,const Attitude *a,bool folding,int elapsed)
 {
-    int angle[6]={[2]=r->angle[2],[5]=r->angle[5]};
-    int speed[6]={[2]=r->wheel[0],[5]=r->wheel[1]};
+    int angle[6]={0,0,r->angle[2],0,0,r->angle[5]};
+    int speed[6]={0,0,r->wheel[0],0,0,r->wheel[1]};
     const int signs[]={1,1};
     if(!balance_align(feedback,history,r->us,a,angle,speed,signs))return false;
     feedback->reference=position_lqi(position,feedback,a,r->ref*.01f,(Motion){0});

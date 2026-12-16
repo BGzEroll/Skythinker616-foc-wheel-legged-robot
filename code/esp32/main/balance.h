@@ -24,6 +24,9 @@ typedef struct {
     float angle[WHEEL_HISTORY], speed[WHEEL_HISTORY];
 } WheelHistory;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
 void attitude_update(Attitude *a, const float accel[3], const float gyro[3], float dt);
 void balance_start(void);
 void balance_read(Attitude *a);
@@ -32,3 +35,6 @@ bool balance_align(Balance *b,WheelHistory *h,uint32_t wheel_us,const Attitude *
 void balance_step(Balance *b,WheelHistory *h,uint32_t wheel_us,const Attitude *a,
                      const int *angles,const int *speeds,const int *signs,float previous);
 float fixed_lqr(float length, float angle, float rate, float pitch, float pitch_rate, float previous);
+#ifdef __cplusplus
+}
+#endif

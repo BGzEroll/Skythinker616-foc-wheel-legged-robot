@@ -50,7 +50,8 @@ static int reference(int i, bool cruise)
 
 static bool exchange(int k, int i, bool enable, Row *row)
 {
-    ControlFrame frame[2] = {{.sequence=i},{.sequence=i}};
+    ControlFrame frame[2] = {0};
+    frame[0].sequence=frame[1].sequence=i;
     frame[k].flags = WHEEL_SPEED | (enable ? CONTROL_ENABLE : 0);
     frame[k].wheel = row->ref;
     unsigned start = esp_timer_get_time();

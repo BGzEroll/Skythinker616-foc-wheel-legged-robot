@@ -1,12 +1,14 @@
 #include <stdio.h>
 #include <stdlib.h>
-#include <stdatomic.h>
+#include <atomic>
+using std::atomic_uint;
+using std::atomic_bool;
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "profile.h"
 
 /* 只在 CAN 任务中采集，停机后 HTTP 任务读取。分块避免 Wi-Fi 堆碎片。 */
-enum { BLOCK=250 };
+constexpr int BLOCK=250;
 static Row *rows[N/BLOCK];
 static uint32_t trace[768][2];
 static atomic_bool cancel;
@@ -54,7 +56,7 @@ static const char *run(Status *s, int k, unsigned id)
 {
     bool bus=s->profile==2, cruise=s->profile==1;
     int first=0;
-    Row off={0};
+    Row off={};
     for (int i=0;i<50;i++) {
         if (cancel) return "已取消";
         if (!exchange(k,i,false,&off)) return "预检反馈超时";
@@ -103,7 +105,7 @@ void experiment(Status *s, const Job *j)
     s->message="实验预检";
     motor_publish();
     for (int b=0;b<N/BLOCK;b++) {
-        if (!rows[b]) rows[b]=malloc(BLOCK*sizeof(Row));
+        if (!rows[b]) rows[b]=static_cast<Row *>(malloc(BLOCK*sizeof(Row)));
         if (!rows[b]) { s->message="采集内存不足"; return; }
     }
     if (!s->synced[i] || !s->active[i].v[P_DIR] ||
@@ -114,7 +116,7 @@ void experiment(Status *s, const Job *j)
     can_send(STOP_ALL,NULL,0);
     period_stop();
     vTaskDelay(30);
-    Row off={0};
+    Row off={};
     s->stopped=exchange(k,0,false,&off) && wheel_status(off.fb.drive)==1;
     s->message=s->stopped ? result : "未确认驱动关闭";
     motor_publish();

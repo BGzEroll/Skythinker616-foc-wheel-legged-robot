@@ -1,15 +1,15 @@
 if(SERVO_BENCH)
     set(sources "servo.c")
 elseif(STAND_BENCH)
-    set(sources "stand.c" "../../main/balance.c" "../../main/attitude.c"
-        "../../main/preview.c" "../../main/fixed_lqr.c")
+    set(sources "stand.c" "../../main/balance.cpp" "../../main/attitude.cpp"
+        "../../main/preview.cpp" "../../main/fixed_lqr.cpp")
 else()
     set(sources "probe.c" "period.c")
 endif()
 if(STAND_VMC OR STAND_VMC_LQI)
-    list(APPEND sources "../../main/vmc.c")
+    list(APPEND sources "../../main/vmc.cpp")
 endif()
-idf_component_register(SRCS ${sources} "../../main/can.c"
+idf_component_register(SRCS ${sources} "../../main/can.cpp"
     INCLUDE_DIRS "../../main" "../../../common" PRIV_REQUIRES esp_driver_twai esp_timer esp_driver_i2c)
 if(STAND_MANUAL_REAR)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE STAND_MANUAL_REAR=1)
@@ -43,3 +43,4 @@ if(STAND_RECOVER)
     endif()
     target_compile_definitions(${COMPONENT_LIB} PRIVATE STAND_RECOVER=1)
 endif()
+target_compile_options(${COMPONENT_LIB} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wno-missing-field-initializers>)

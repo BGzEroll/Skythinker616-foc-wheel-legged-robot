@@ -5,7 +5,7 @@
 static bool request(unsigned id, int op, unsigned key, int32_t *value)
 {
     static uint8_t sequence;
-    ParamFrame req={op,++sequence,key,*value};
+    ParamFrame req={uint8_t(op),++sequence,uint16_t(key),*value};
     Frame f;
     if (!can_request(id,PARAM_REQ,&req,8,PARAM_REPLY,&f) || f.data[0]!=op) return false;
     memcpy(value,f.data+4,4);
@@ -32,7 +32,7 @@ bool transfer_params(Status *s, int i, const Params *write)
         if (!request(id,PARAM_APPLY,PARAM_SCHEMA,&crc)) return false;
         vTaskDelay(pdMS_TO_TICKS(3));  /* 等待 AS5600 重配 */
     }
-    Params read={0};
+    Params read={};
     for (int k=0;k<PARAM_COUNT;k++)
         if (!request(id,PARAM_READ,k,&read.v[k])) return false;
     int32_t crc=0;
@@ -60,15 +60,15 @@ bool configure(Status *s, const Job *j)
         /* 只向同 UID 的板写入。允许空主控从整车备份恢复。 */
         for (int i=0;i<SLOT_COUNT;i++) {
             UID u=j->setup.binding[i];
-            if (!uid_equal(next.binding[i],(UID){0}) && !uid_equal(next.binding[i],u)) return false;
-            if (uid_equal(u,(UID){0})) continue;
+            if (!uid_equal(next.binding[i],UID{}) && !uid_equal(next.binding[i],u)) return false;
+            if (uid_equal(u,UID{})) continue;
             Device *d=motor_find(u);
             if (!d || !d->info.app || (d->info.flags&255)!=PARAM_SCHEMA) return false;
         }
         s->setup=j->setup;
         for (int i=0;i<SLOT_COUNT;i++) {
             UID u=s->setup.binding[i];
-            if (uid_equal(u,(UID){0})) continue;
+            if (uid_equal(u,UID{})) continue;
             Device *d=motor_find(u);
             if (d->info.slot!=i+1 && !can_describe(uid_address(u),ASSIGN_SLOT,i+1,&d->info)) goto revert;
             if (!transfer_params(s,i,&s->setup.saved[i])) goto revert;

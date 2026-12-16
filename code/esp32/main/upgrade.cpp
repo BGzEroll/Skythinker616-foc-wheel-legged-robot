@@ -84,7 +84,7 @@ void upgrade_batch(const Job *job, Status *status)
 {
     status->results = job->count;
     for (int i = 0; i < job->count; ++i)
-        status->result[i] = (Result){.uid=job->target[i], .phase="等待", .offset=-1, .received=-1};
+        status->result[i] = Result{.uid=job->target[i], .phase="等待", .offset=-1, .received=-1};
     status->message = "正在升级";
     motor_publish();
     int ok = 0;

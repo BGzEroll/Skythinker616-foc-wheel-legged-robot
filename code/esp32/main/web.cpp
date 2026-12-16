@@ -18,7 +18,7 @@ typedef struct {
 
 static esp_err_t page(httpd_req_t *r)
 {
-    const Asset *asset = r->user_ctx;
+    auto *asset = static_cast<const Asset *>(r->user_ctx);
     httpd_resp_set_type(r, asset->type);
     httpd_resp_set_hdr(r, "Cache-Control", "no-store");
     return httpd_resp_sendstr(r, asset->body);
@@ -84,7 +84,7 @@ static esp_err_t status(httpd_req_t *r)
     }
     p += sprintf(p,"]}}");
     if (r->user_ctx) {
-        httpd_ws_frame_t frame = {.type=HTTPD_WS_TYPE_TEXT,.payload=(uint8_t*)json,.len=p-json};
+        httpd_ws_frame_t frame = {.type=HTTPD_WS_TYPE_TEXT,.payload=(uint8_t*)json,.len=size_t(p-json)};
         return httpd_ws_send_frame(r,&frame);
     }
     httpd_resp_set_type(r,"application/json");
@@ -119,7 +119,7 @@ static bool targets(Job *j, const char *query)
     }
 }
 
-#define NAME(id,name,lo,hi) [P_##id]=#name,
+#define NAME(id,name,lo,hi) #name,
 static const char *fields[]={PARAM_FIELDS(NAME)};
 #undef NAME
 
@@ -164,7 +164,7 @@ static esp_err_t params(httpd_req_t *r)
         cJSON_AddItemToObject(item,"active",s.synced[i]?values(&s.active[i]):cJSON_CreateNull());
     }
     cJSON *limits=cJSON_AddObjectToObject(root,"limits");
-#define LIMIT(id,name,lo,hi) cJSON_AddItemToObject(limits,#name,cJSON_CreateIntArray((int[]){lo,hi},2));
+#define LIMIT(id,name,lo,hi) {const int bounds[]={lo,hi}; cJSON_AddItemToObject(limits,#name,cJSON_CreateIntArray(bounds,2));}
     PARAM_FIELDS(LIMIT)
 #undef LIMIT
     char *data=cJSON_PrintUnformatted(root);
@@ -197,7 +197,7 @@ static bool decode(const cJSON *obj, Params *p, bool complete)
 static bool parse_setup(cJSON *root, Setup *setup)
 {
     cJSON *list=FIELD(root,slots);
-    if (cJSON_GetNumberValue(FIELD(root,schema))!=PARAM_SCHEMA ||
+    if (cJSON_GetNumberValue(FIELD(root,schema))!=int(PARAM_SCHEMA) ||
         !cJSON_IsArray(list) || cJSON_GetArraySize(list)!=SLOT_COUNT) return false;
     for (int i=0;i<SLOT_COUNT;i++) {
         cJSON *item=cJSON_GetArrayItem(list,i);
@@ -207,7 +207,7 @@ static bool parse_setup(cJSON *root, Setup *setup)
             strspn(u,"0123456789abcdefABCDEF")!=24 ||
             sscanf(u,"%8lx%8lx%8lx",&uid->word[0],&uid->word[1],&uid->word[2])!=3 ||
             !decode(FIELD(item,saved),&setup->saved[i],true)) return false;
-        if (uid_equal(*uid,(UID){0})) continue;
+        if (uid_equal(*uid,UID{})) continue;
         for (int k=0;k<i;k++)
             if (uid_equal(*uid,setup->binding[k])) return false;
     }
@@ -236,7 +236,7 @@ static bool config_job(httpd_req_t *r, Job *j)
         j->setup.saved[i]=s.active[i];
     }
     if (!r->content_len || r->content_len>12000) return false;
-    char *buf=malloc(r->content_len+1);
+    char *buf=static_cast<char *>(malloc(r->content_len+1));
     if (!buf) return false;
     for (unsigned n=0;n<r->content_len;) {
         int got=httpd_req_recv(r,buf+n,r->content_len-n);
@@ -257,7 +257,7 @@ static esp_err_t drive_request(httpd_req_t *r)
     char header[8];
     if(httpd_req_get_hdr_value_str(r,"X-Robot",header,sizeof header)!=ESP_OK || strcmp(header,"drive"))
         return httpd_resp_send_err(r,HTTPD_400_BAD_REQUEST,"缺少整车指令标识");
-    const char *op=r->user_ctx;
+    auto *op=static_cast<const char *>(r->user_ctx);
     bool ok;
     if(!strcmp(op,"start")){
         Job job={.action=DRIVE};
@@ -330,7 +330,7 @@ static esp_err_t command(httpd_req_t *r)
             httpd_query_key_value(query,"crc",arg,sizeof arg)!=ESP_OK ||
             strlen(arg)!=8 || strspn(arg,"0123456789abcdefABCDEF")!=8) goto bad;
         j.crc = strtoul(arg,NULL,16);
-        j.image = malloc(j.length);
+        j.image = static_cast<uint8_t *>(malloc(j.length));
         if (!j.image) return httpd_resp_send_500(r);
         for (unsigned got=0;got<j.length;) {
             int n = httpd_req_recv(r,(char *)j.image+got,j.length-got);
@@ -367,8 +367,8 @@ void web_init(void)
         {.uri="/style.css",.method=HTTP_GET,.handler=page,.user_ctx=&css},
         {.uri="/app.js",.method=HTTP_GET,.handler=page,.user_ctx=&js},
         {.uri="/api/status",.method=HTTP_GET,.handler=status},
-        {.uri="/ws",.method=HTTP_GET,.handler=websocket,.is_websocket=true,.user_ctx=(void*)1},
-#define DRIVE_ROUTE(op) {.uri="/api/drive/" op,.method=HTTP_POST,.handler=drive_request,.user_ctx=op}
+        {.uri="/ws",.method=HTTP_GET,.handler=websocket,.user_ctx=(void*)1,.is_websocket=true},
+#define DRIVE_ROUTE(op) {.uri="/api/drive/" op,.method=HTTP_POST,.handler=drive_request,.user_ctx=const_cast<char *>(op)}
         DRIVE_ROUTE("level_on"), DRIVE_ROUTE("level_off"),
         DRIVE_ROUTE("start"), DRIVE_ROUTE("park"), DRIVE_ROUTE("estop"), DRIVE_ROUTE("height"),
 #define POST(path,act) {.uri="/api/" path,.method=HTTP_POST,.handler=command,.user_ctx=(void*)act}

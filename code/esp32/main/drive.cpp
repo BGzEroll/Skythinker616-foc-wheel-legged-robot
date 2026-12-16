@@ -28,7 +28,7 @@ static const char *prepare(Status *s,Sample *idle,int *changed)
     Sample start;
     for(int k=0;k<60;k++){
         if(drive_target()<0)return "已取消启动";
-        JointFrame cmd[2]={{.sequence=k,.flags=JOINT_FIELD},{.sequence=k,.flags=JOINT_FIELD}};
+        JointFrame cmd[2]={{.sequence=(uint8_t)k,.flags=JOINT_FIELD},{.sequence=(uint8_t)k,.flags=JOINT_FIELD}};
         if(!exchange(k,cmd,idle) || idle->enabled || idle->valid!=15)return "关节预检失败";
         if(!k)start=*idle;
         for(int j=0;j<SLOT_COUNT;j++)if(!wheel_slot(j+1) && abs(offset(idle->angle[j],start.angle[j]))>20)
@@ -42,12 +42,12 @@ static const char *prepare(Status *s,Sample *idle,int *changed)
 static const char *control(Status *s,Sample prev)
 {
     int origin[4],yaw_origin=0,park_tick=-1;
-    float heading=0,integral[4]={0};
+    float heading=0,integral[4]={};
     PositionLoop position=balance_loop;
-    WheelHistory history={0};
-    Balance feedback={0};
-    Height height={0};
-    int speeds[4][5]={0},sum[4]={0};
+    WheelHistory history={};
+    Balance feedback={};
+    Height height={};
+    int speeds[4][5]={0},sum[4]={};
     DriveStatus *d=&s->drive;
     for(int i=0;;i++){
         int goal=drive_target();
@@ -58,7 +58,7 @@ static const char *control(Status *s,Sample prev)
         if(down && k>=PARK_FINISH)return NULL;
         Attitude a;
         balance_read(&a);
-        Sample r={.pitch=lroundf(a.pitch*5729.58f),.rate=lroundf(a.rate*5729.58f)};
+        Sample r={.pitch=int16_t(lroundf(a.pitch*5729.58f)),.rate=int16_t(lroundf(a.rate*5729.58f))};
         if(a.samples<=IMU_ZERO)return "姿态数据不可用";
         if(fabsf(a.roll)>.51f || r.pitch< -6100 || r.pitch>2800 ||
            (!down && i>=PARK_TRANSFER && (fabsf(a.roll)>.20f || abs(r.pitch)>3000)))
@@ -68,7 +68,7 @@ static const char *control(Status *s,Sample prev)
             memset(integral,0,sizeof integral);
             heading=park_heading(&a);
         }
-        ControlFrame cmd[2]={0};
+        ControlFrame cmd[2]={};
         bool folding=down || i<PARK_FINISH;
         if(folding){
             if(!park_step(k,down,origin,&joints,&prev,&r,cmd,integral))return "折展关节超出工作范围";
@@ -120,7 +120,7 @@ static const char *control(Status *s,Sample prev)
 void drive_run(Status *s)
 {
     int changed=0;
-    Sample idle={0};
+    Sample idle={};
     can_send(STOP_ALL,NULL,0);
     vTaskDelay(25);
     const char *error=prepare(s,&idle,&changed);

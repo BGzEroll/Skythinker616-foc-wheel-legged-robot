@@ -47,8 +47,8 @@ bool can_send(unsigned id, const void *bytes, int n)
         return false;
     }
     if (n) memcpy(data, bytes, n);
-    tx = (twai_frame_t){.header = {.id=id, .ide=id > 0x7ff, .dlc=n},
-                        .buffer=data, .buffer_len=n};
+    tx = twai_frame_t{.header = {.id=id, .dlc=uint8_t(n), .ide=id > 0x7ff},
+                        .buffer=data, .buffer_len=size_t(n)};
     if (twai_node_transmit(can,&tx,0) == ESP_OK) return true;
     xSemaphoreGive(tx_ready);
     return false;
@@ -109,12 +109,12 @@ void can_init(void)
     tx_ready = xSemaphoreCreateBinary();
     xSemaphoreGive(tx_ready);
     twai_onchip_node_config_t cfg = {
-        .io_cfg={.tx=33,.rx=32,.quanta_clk_out=-1,.bus_off_indicator=-1},
+        .io_cfg={.tx=GPIO_NUM_33,.rx=GPIO_NUM_32,.quanta_clk_out=GPIO_NUM_NC,.bus_off_indicator=GPIO_NUM_NC},
         .bit_timing={.bitrate=1000000,.sp_permill=800},
-        .fail_retry_cnt=-1,.tx_queue_depth=4,.flags.no_receive_rtr=1
+        .fail_retry_cnt=-1,.tx_queue_depth=4,.flags={.no_receive_rtr=1}
     };
     ESP_ERROR_CHECK(twai_new_node_onchip(&cfg,&can));
-    twai_event_callbacks_t cb = {.on_rx_done=receive,.on_tx_done=sent};
+    twai_event_callbacks_t cb = {.on_tx_done=sent,.on_rx_done=receive};
     ESP_ERROR_CHECK(twai_node_register_event_callbacks(can,&cb,NULL));
     ESP_ERROR_CHECK(twai_node_enable(can));
 }

@@ -64,6 +64,9 @@ typedef struct {
 static inline bool uid_equal(UID a, UID b) { return !memcmp(&a, &b, sizeof a); }
 static inline unsigned uid_address(UID uid) { return device_address(&uid); }
 
+#ifdef __cplusplus
+extern "C" {
+#endif
 void config_init(void);
 void config_load(Setup *s);
 bool config_save(const Setup *s);
@@ -97,3 +100,6 @@ Device *motor_find(UID uid);
 bool image_ok(Job *job);
 void upgrade_batch(const Job *job, Status *status);
 bool recover(UID uid);
+#ifdef __cplusplus
+}
+#endif

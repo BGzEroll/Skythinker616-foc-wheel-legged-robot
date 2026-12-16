@@ -1,6 +1,6 @@
 #include "hub.h"
 
-void app_main(void)
+extern "C" void app_main(void)
 {
     config_init();
     motor_init();

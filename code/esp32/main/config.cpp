@@ -13,8 +13,9 @@ void config_init(void)
 /* 仅用于首次从旧版 slots 迁移及与现有 LQR 基线比较。 */
 static Params defaults(UID uid)
 {
-    Params p={.v={[P_POLES]=7,[P_PLL]=450,[P_SF]=3,[P_LEAD]=200,
-        [P_DELTA]=1000,[P_IMAX]=923,[P_UMAX]=923,[P_VMAX]=4000}};
+    Params p{};
+    p.v[P_POLES]=7; p.v[P_PLL]=450; p.v[P_SF]=3; p.v[P_LEAD]=200;
+    p.v[P_DELTA]=1000; p.v[P_IMAX]=p.v[P_UMAX]=923; p.v[P_VMAX]=4000;
     bool right=uid_equal(uid,motor_uid[5]);
     if (right || uid_equal(uid,motor_uid[2])) {
         p.v[P_DIR]=right ? 1 : -1;
@@ -62,7 +63,7 @@ bool config_bind(Setup *s, UID uid, int old, int slot)
         record.p=s->saved[old-1];
         record.p.v[P_MECH_DIR]=record.p.v[P_MECH_ZERO]=0;
         if (nvs_set_blob(store,key,&record,sizeof record)!=ESP_OK) return false;
-        next.binding[old-1]=(UID){0};
+        next.binding[old-1]=UID{};
         next.saved[old-1]=defaults(next.binding[old-1]);
     } else {
         size_t n=sizeof record;
