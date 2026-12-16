@@ -1,4 +1,6 @@
-if(STAND_BENCH)
+if(SERVO_BENCH)
+    set(sources "servo.c")
+elseif(STAND_BENCH)
     set(sources "stand.c" "../../main/balance.c" "../../main/attitude.c"
         "../../main/preview.c" "../../main/fixed_lqr.c")
 else()

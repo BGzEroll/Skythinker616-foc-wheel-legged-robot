@@ -1,4 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
+option(SERVO_BENCH "Wheel speed bench with all four joints off" OFF)
 option(STAND_MANUAL_REAR "Keep locked-leg LQR active on rear return or speed saturation" OFF)
 option(STAND_VMC "Joint VMC bench with wheels off" OFF)
 option(STAND_VMC_LQI "Small joint stroke while balancing" OFF)
