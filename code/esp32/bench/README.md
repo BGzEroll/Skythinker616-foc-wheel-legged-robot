@@ -10,7 +10,14 @@
 python3 capture.py "$HUB" 3 sweep ./左轮扫频 --lifted
 ```
 
-HUB 为包含 http 协议的主控地址。槽 3 左轮、6 右轮。sweep 阶跃扫频、cruise 巡航、bus 12 V 分级与脉冲复用同一套[参考曲线](../main/profile.h)。主控在 CAN 任务本地执行 3500 拍，通信任务负责心跳，750 ms 未收到心跳会结束实验。脚本将整车快照、状态和轮速保存在新目录。v1.6.0 的逐次 DMA 数据仅在轮板使用 `make TRACE=1` 时提供。检查 test.stopped 和行数，早停会保留已采集的轮速行。
+HUB 为包含 http 协议的主控地址。槽 3 左轮、6 右轮。sweep 阶跃扫频、cruise 巡航、bus 12 V 分级与脉冲复用同一套[参考曲线](../main/profile.h)。主控在 CAN 任务本地执行 3500 拍，通信任务负责心跳，750 ms 未收到心跳会结束实验。脚本将整车快照、状态和轮速保存在新目录。v1.6.1 的逐次 DMA 数据仅在轮板使用 `make TRACE=1` 时提供。检查 test.stopped 和行数，早停会保留已采集的轮速行。
+
+## v1.6.1 六板联调
+
+[实测记录](../../../仿真/matlab/六板联调.md)包含架空低速与落地起停，两种模式使用独立 RAM 镜像。
+
+- **架空**。在本目录执行 `idf.py -B build-stand-servo -DSERVO_BENCH=ON build`。用 esptool 加载 RAM 镜像。程序先查询六板诊断，核对 UID、版本、槽位、参数和断驱反馈。只读诊断无需发送命令。确认双轮悬空且轮板标定匹配后，在 `SERVO_READY` 后 5 秒内发送 V，随后每 50 ms 发送 K。四关节始终零幅，双轮按 0x47 帧执行 1430 拍。250 ms 未收到心跳、收到其他字符、轮速超过 2 rad/s 或调制绝对值超过 120 计数时终止。STOP 行依次为完成拍数、断驱回读和最长六板交换时间（µs）。D 行记录相对时间、目标速度、左右各自的原始角度、反馈速度和 PWM，速度单位为 0.01 rad/s。
+- **落地**。按下文构建 `build-stand-recover`。在本车对角折腿姿态、俯视摄像就绪、周围留空并有人监护时，运行 `python3 stand_runner.py --low-cycle 新记录目录 --station 本机适配目录 --video-python 带PyAV的解释器路径`。沿用起立与停车控制，要求起动前六轴断驱回读正确，起动后 6.5 秒请求折腿，12 秒仍未结束则请求停机。此模式不接收升降和再次起立请求。双机位持续试验入口保持原样。
 
 ## 历史 v1.4.2 独立 RAM 实验
 
@@ -46,7 +53,7 @@ gcc -I../main -Wall -Wextra -Werror -O2 check_lqr.c ../main/wheel_lqr.c -lm -o /
 
 ## 支架试锁
 
-在本目录用 `idf.py -B build-stand -DSTAND_BENCH=ON build` 生成独立 RAM 镜像。该程序仅适用于 [stand.c](main/stand.c) 中的六个 UID 和绑定，六板 v1.6.0，默认禁驱动车轮。先用管理页临时设置关节 SF=0 和本次幅值上限。重新启动管理应用后核对参数已恢复。
+在本目录用 `idf.py -B build-stand -DSTAND_BENCH=ON build` 生成独立 RAM 镜像。该程序仅适用于 [stand.c](main/stand.c) 中的六个 UID 和绑定，六板 v1.6.1，默认禁驱动车轮。先用管理页临时设置关节 SF=0 和本次幅值上限。重新启动管理应用后核对参数已恢复。
 
 加载 RAM 程序后，程序发停机帧，核对六板，完成 60 次零输出交换才打印 READY 和六轴原始角度。串口 115200，在 180 秒内发 [stand_plan.py](stand_plan.py) 生成的 32 字节小端计划。每组按 S1、S2、S4、S5 排列。依次为起始电角（4×uint16，每圈 65536）、相对电角位移或原始编码器目标（4×int16）、幅值（4×uint8，每单位 15 mV）、单程和保持拍数（2×uint16）、轮速限幅（uint16，0.01 rad/s）、俯仰目标（int16，0.01°），最后为前 28 字节的 CRC32。可用下列命令生成无输出预检包。
 

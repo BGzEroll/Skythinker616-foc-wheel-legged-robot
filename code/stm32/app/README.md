@@ -1,19 +1,19 @@
-# STM32 电机应用 v1.6.0
+# STM32 电机应用 v1.6.1
 
-六板共用一个裸机 C++17 镜像，继续使用原 C 引导和参数 schema 1。[实测、资源和待验项](../../../仿真/matlab/速度伺服.md) · [CAN 协议](../README.md)
+六板共用一个裸机 C++17 镜像，继续使用原 C 引导和参数 schema 1。[六板联调与资源](../../../仿真/matlab/六板联调.md) · [CAN 协议](../README.md)
 
 在本目录用 Arm GNU 工具链构建。
 
 | 命令 | 镜像 | 用途 |
 |---|---|---|
-| `make` | `build/app-1.6.0.bin` | 正式版，保留 CAN 统计与 500 Hz 反馈 |
-| `make TRACE=1` | `build/trace/app-1.6.0.bin` | 增加 768 点 DMA 缓存 |
+| `make` | `build/app-1.6.1.bin` | 正式版，保留 CAN 统计与 500 Hz 反馈 |
+| `make TRACE=1` | `build/trace/app-1.6.1.bin` | 增加 768 点 DMA 缓存 |
 
 两版版本号相同，更新时按路径选文件。用 `APP_VERSION` 指定版本，`FTH` 只改变参数同步前的初始设置。应用启用 O2、LTO，禁用异常和 RTTI，无堆分配。启动汇编设置 VTOR，复制含 TIM2 代码的 data 并清零 bss。中断和入口使用 C 链接。链接脚本拒绝需要运行构造函数的全局对象和栈空间不足 2 KiB 的镜像。
 
 ## 时序与控制
 
-- [encoder.cpp](encoder.cpp) 在 I2C1 约 395 kHz 下配置 AS5600 易失 CONF，读取 STATUS、AGC 和 MAGNITUDE，确认 MD 后固定 RAW ANGLE 指针。ML/MH 作为诊断保留。正常运行只取两字节，DMA1 通道 7 收尾时争取启动下一次传输，STOP 未释放则由前台接续。超时或传输错误重配外设。中断优先级依次为 TIM2、I2C 事件、DMA 与 I2C 错误、CAN。
+- [encoder.cpp](encoder.cpp) 在 I2C1 约 395 kHz 下配置 AS5600 易失 CONF，读取 STATUS、AGC 和 MAGNITUDE，随后固定 RAW ANGLE 指针。轮板需 MD 置位才能换相。固定磁场关节的磁场状态只用于诊断，仍检查角度跳变、超时和超速。正常运行只取两字节，DMA1 通道 7 收尾时争取启动下一次传输，STOP 未释放则由前台接续。配置失败、读超时或传输异常后，先用开漏 GPIO 释放总线，再重配外设。中断优先级依次为 TIM2、I2C 事件、DMA 与 I2C 错误、CAN。
 - [observer.h](observer.h) 以 DMA 完成时的 DWT 时间戳推进二阶 PLL，默认 450 rad/s。跳变容差为 6 计数加采样间隔内约 50 rad/s 对应的位移。速度修正保留舍入余数。角度和速度通过双缓冲发布。换相预测计入样本年龄与配置提前量，当前为 200 µs。
 - [can.cpp](can.cpp) 在 500 Hz 控制帧配对后更新目标，读取一致快照并打包。读取中若发生 TIM2 或 DMA 发布则重读。四个关节保持 0x40、0x43 和 0x47 固定磁场路径，步长分别为 2、2、4 计数。
 - [motor.cpp](motor.cpp) 在 TIM2 中心对齐下降至 1280 时触发，零点同步锁存三个通道。每拍执行[速度 PI](servo.h)，直接输出 Uq，Ud 为零。左轮 Kp/Ki 为 38/1200，右轮 44/1000。P 支路叠加受限指令超前，I 支路使用原速度误差。Q20 积分每拍约限 ±0.05 计数，饱和时允许反向退出。速度 Q16，调制 Q8。

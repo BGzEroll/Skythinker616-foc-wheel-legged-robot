@@ -7,10 +7,10 @@
 | 工程 | 职责 | 构建产物 |
 |---|---|---|
 | [ESP32-WROOM-32](esp32/README.md) | 内嵌网页、200 Hz 四元数姿态、500 Hz 平衡与关节控制、六板管理 | `esp32/build/wheel_hub.bin` |
-| [STM32F103C6 应用](stm32/app/README.md) | 六板共用 v1.6.0，裸机 C++17、连续测角、20 kHz 速度 PI 与定点调制 | `stm32/app/build/app-1.6.0.bin` |
+| [STM32F103C6 应用](stm32/app/README.md) | 六板共用 v1.6.1，裸机 C++17、连续测角、20 kHz 速度 PI 与定点调制 | `stm32/app/build/app-1.6.1.bin` |
 | [STM32 引导](stm32/README.md) | 上电引导与 CAN 固件升级 | `stm32/bootloader/build/iap.bin` |
 
-本分支的[轮板架空对照](../仿真/matlab/速度伺服.md)已完成。上述整车动作的实测来自 v1.5.4，v1.6.0 尚待带载验证。
+本分支已完成[轮板架空对照](../仿真/matlab/速度伺服.md)及[六板低位起停](../仿真/matlab/六板联调.md)。网页起停、主动调平与全行程的实测来自 v1.5.4。
 
 ## 安装与标定
 
