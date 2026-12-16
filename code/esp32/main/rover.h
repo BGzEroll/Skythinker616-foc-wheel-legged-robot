@@ -25,8 +25,10 @@ public:
 class Reference {
     MotionRequest command{};
     float end=0, endYaw=0;
+    float first=0, acceleration=0;
 public:
     float position=0, yaw=0, speed=0, rate=0;
+    float path=0, velocity=0, feedforward=0;
     void advance(const MotionRequest *input,uint32_t now,bool park);
     bool stopped() const { return speed==0 && rate==0; }
     unsigned age(uint32_t now) const {
@@ -46,6 +48,6 @@ public:
     void output(Sample &sample,bool steering,DriveStatus &status);
     bool feedback(const Sample &sent,const Attitude &imu,const Height &height,
                   bool folding,int elapsed,bool steering,bool park,DriveStatus &status);
-    bool stopped() const { return reference.stopped(); }
+    bool stopped() const { return reference.stopped() && fabsf(reference.velocity)<.001f; }
 };
 }

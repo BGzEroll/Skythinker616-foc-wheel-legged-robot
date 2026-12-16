@@ -24,6 +24,19 @@ int main()
     for(int i=0;i<60;i++)r.advance(nullptr,now+=2000,true);
     assert(r.stopped());
 
+    // 正反向切换、续发与松开。轨迹整形不应产生永久里程偏移。
+    rover::Reference run;
+    float area=0;
+    for(int i=0;i<2600;i++){
+        MotionRequest cmd{MOTION_VELOCITY,i<950?.14f:-.14f,0,now};
+        run.advance(i<1700 ? &cmd:nullptr,now,false);
+        now+=2000;
+        area+=rover::dt*run.velocity;
+        assert(fabsf(run.path-area)<.00001f && fabsf(run.feedforward)<3);
+        if(i==60)assert(run.feedforward<0);
+        if(i==1040)assert(run.feedforward>0);
+    }
+    assert(fabsf(run.path-run.position)<.00001f && fabsf(run.feedforward)<.001f);
     rover::Controller c;
     Height h{};
     DriveStatus d{};

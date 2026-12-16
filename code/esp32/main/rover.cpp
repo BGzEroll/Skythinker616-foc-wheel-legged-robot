@@ -85,8 +85,21 @@ void Reference::advance(const MotionRequest *input,uint32_t now,bool park)
         x+=v*dt;
     };
     // 只约束运动参考的导数，不处理 LQI 的输出。
-    axis(position,speed,end,command.linear,.075f,.22f);
-    axis(yaw,rate,endYaw,command.angular,.65f,1.7f);
+    axis(position,speed,end,command.linear,.11f,.32f);
+    axis(yaw,rate,endYaw,command.angular,.90f,2.2f);
+
+    // 倒立摆平坦输出 z = 轮角 + 俯仰 / b。只平滑用户参考，反馈和限幅仍逐拍直通。
+    // 两级一阶环节的速度差给出解析导数，避免对测量值差分。
+    constexpr float tau=.080f;
+    float slope=(speed-first)/tau;
+    first+=dt*slope;
+    float jerk=(slope-acceleration)/tau;
+    acceleration+=dt*jerk;
+    velocity+=(dt/tau)*(first-velocity);
+    // 从未滤波里程精确扣除两个离散环节的滞后量，避免停住后累积偏差。
+    path=position-(tau-dt)*(first+velocity);
+    // 按 25 mm 联合增益折算为共模轮速，留出模型误差余量。推导见 rover_motion.m。
+    feedforward=-5.7f*acceleration-.45f*jerk;
 }
 
 void Controller::output(Sample &r,bool steering,DriveStatus &status)
@@ -137,13 +150,13 @@ bool Controller::feedback(const Sample &r,const Attitude &a,const Height &h,
     bool mobile=!steering && !park && n>=2000;
     bool received=mobile && take_motion(&next);
     reference.advance(received?&next:nullptr,r.us,park);
-    float v=reference.speed/radius, turn=reference.rate*(track/(2*radius));
+    float v=reference.velocity/radius, turn=reference.rate*(track/(2*radius));
     const auto &level=h.level;
     float w=level.weight;
     float ext=.5f*(s.length[0]+s.length[1]);
     // 工作点随腿长变化。模型已显式反馈共摆，轮角只补入其余定子转角。
     float swing=w*level.angle;
-    float theta=s.angle-origin-reference.position/radius;
+    float theta=s.angle-origin-reference.path/radius;
     float stator=steering?0:s.rod;
     float x[24]={
         theta+stator+.98f*swing,s.speed-v,s.pitch,s.rate,
@@ -165,7 +178,7 @@ bool Controller::feedback(const Sample &r,const Attitude &a,const Height &h,
         integral=value;
     }
     gainPosition=k[0];gainPitch=k[1];gainI=k[2];
-    common=u[0]+v;
+    common=u[0]+v+reference.feedforward;
     difference=symmetric(u[1]+turn,5.f);
     if(folding){
         float mix=smooth((elapsed-220)/410.f);

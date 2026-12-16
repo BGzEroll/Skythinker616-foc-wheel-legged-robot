@@ -303,8 +303,8 @@ static esp_err_t drive_request(httpd_req_t *r)
     }else if(!strcmp(op,"velocity") || !strcmp(op,"move")){
         bool velocity=!strcmp(op,"velocity");
         int v,w;
-        if(!number(velocity?"v":"mm",velocity?-100:-300,velocity?100:300,v) ||
-           !number(velocity?"w":"deg",velocity?-45:-90,velocity?45:90,w))
+        if(!number(velocity?"v":"mm",velocity?-140:-300,velocity?140:300,v) ||
+           !number(velocity?"w":"deg",velocity?-60:-90,velocity?60:90,w))
             return httpd_resp_send_err(r,HTTPD_400_BAD_REQUEST,"请检查运动指令");
         ok=request_motion({velocity?MOTION_VELOCITY:MOTION_DISTANCE,v*.001f,w*.017453293f});
     }else{
