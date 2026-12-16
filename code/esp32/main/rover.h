@@ -29,9 +29,10 @@ class Reference {
     float end=0, endYaw=0;
     float first=0, acceleration=0;
     bool joystick=false;
+    float cruise=0;
 public:
     float position=0, yaw=0, speed=0, rate=0;
-    float path=0, velocity=0, feedforward=0, swing=0;
+    float path=0, velocity=0, feedforward=0, swing=0, tiltError=0;
     float inputSpeed() const { return command.mode==MOTION_VELOCITY ? command.linear : 0; }
     float inputTurn() const { return command.mode==MOTION_VELOCITY ? command.angular : 0; }
     void advance(const MotionRequest *input,uint32_t now,bool park);

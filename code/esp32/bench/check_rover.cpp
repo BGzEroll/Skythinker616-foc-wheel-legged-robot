@@ -33,8 +33,8 @@ int main()
         now+=2000;
         area+=rover::dt*run.velocity;
         assert(fabsf(run.path-area)<.00001f && fabsf(run.feedforward)<4.25f && fabsf(run.swing)<.044f);
-        if(i==60)assert(run.feedforward<0);
-        if(i==1040)assert(run.feedforward>0);
+        if(i==60)assert(run.feedforward<0 && run.tiltError>0);
+        if(i==1040)assert(run.feedforward>0 && run.tiltError<0);
     }
     assert(fabsf(run.path-run.position)<.00001f && fabsf(run.feedforward)<.001f);
     rover::Controller c;

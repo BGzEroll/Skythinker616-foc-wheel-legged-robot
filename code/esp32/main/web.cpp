@@ -79,9 +79,9 @@ static esp_err_t status(httpd_req_t *r)
             p+=sprintf(p,"\"motion\":[");
             int n=0;
             for(const auto &v:d->history)if(v.tick)
-                p+=sprintf(p,"%s[%u,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d]",n++?",":"",
+                p+=sprintf(p,"%s[%u,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d]",n++?",":"",
                     v.tick,v.v,v.w,v.ramp,v.shaped,v.speed,v.turn,v.yaw_rate,
-                    v.pitch,v.roll,v.swing,v.trim,v.height,v.ff);
+                    v.pitch,v.roll,v.swing,v.trim,v.height,v.ff,v.gyro);
             p+=sprintf(p,"],");
         }
     }

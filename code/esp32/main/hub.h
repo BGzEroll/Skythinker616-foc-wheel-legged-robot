@@ -46,7 +46,7 @@ typedef struct {
 } MotionRequest;
 typedef struct {
     unsigned tick;
-    int16_t v, w, ramp, shaped, speed, turn, yaw_rate, pitch, roll, swing, trim, height, ff;
+    int16_t v, w, ramp, shaped, speed, turn, yaw_rate, pitch, roll, swing, trim, height, ff, gyro;
 } MotionSample;
 enum { MOTION_SAMPLES=16, MAX_LINEAR=200, MAX_TURN=90 };
 typedef struct {

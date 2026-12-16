@@ -123,7 +123,12 @@ void Reference::advance(const MotionRequest *input,uint32_t now,bool park)
     // 按 25 mm 联合增益折算为共模轮速，留出模型误差余量。推导见 rover_motion.m。
     // 摇杆换向时先把一部分倾身分给共摆，减小轮速对加速度阶跃的反冲。
     swing=joystick ? -.078f*slope : 0;
-    feedforward=joystick ? -5.3f*acceleration-.26f*jerk : -5.7f*acceleration-.45f*jerk;
+    // 水平加速会被重力校正部分解释为反向俯仰。按姿态融合 Kp=1/s 估算这项偏差，
+    // 只补规划运动的部分，不对轮速差分，也不改姿态遥测和停机判据。
+    float planned=joystick?velocity:0;
+    cruise+=dt*(planned-cruise);
+    tiltError=.80f*(planned-cruise)/9.81f;
+    feedforward=joystick ? -5.9f*acceleration-.26f*jerk : -5.7f*acceleration-.45f*jerk;
 }
 
 void Controller::output(Sample &r,bool steering,DriveStatus &status)
@@ -206,7 +211,8 @@ bool Controller::feedback(const Sample &r,const Attitude &a,const Height &h,
     // 当观测器追上关节时消退，避免把腿部主动运动当成额外的平衡误差。
     float rateGain=k[3];
     float coupling=.87f*w*level.assist*rateGain*(.90f*level.trimRate-.65f*level.trimSlow);
-    common=u[0]+v+reference.feedforward-coupling;
+    float feed=reference.feedforward-coupling+k[1]*reference.tiltError;
+    common=u[0]+v+feed;
     difference=symmetric(u[1]+turn,5.f);
     if(folding){
         float mix=smooth((elapsed-220)/410.f);
@@ -226,7 +232,7 @@ bool Controller::feedback(const Sample &r,const Attitude &a,const Height &h,
             mm(reference.speed),mm(reference.velocity),mm(s.velocity),
             deg(reference.rate),deg(s.yawRate),deg(s.pitch),deg(s.roll),
             deg(level.angle),deg(level.trim),int16_t(lroundf(ext*10000)),
-            int16_t(lroundf((reference.feedforward-coupling)*100))};
+            int16_t(lroundf(feed*100)),deg(s.rate)};
     }
     d.distance=s.distance;d.speed=s.velocity;
     d.yaw=s.yaw;d.yaw_rate=s.yawRate;d.turn=r.differential*.01f;
