@@ -42,9 +42,14 @@ bool Estimate::update(const Attitude &a,const Sample &r,const Height &h,bool rol
     float gyro=atan2f(2*(q[0]*q[3]+q[1]*q[2]),1-2*(q[2]*q[2]+q[3]*q[3]));
     float enc=(radius*((history.wheel_sum[1]-history.wheel_sum[0])*radians+rod[1]-rod[0])
                -(u[1]-u[0]))/track;
-    float path=radius*(s.angle+a.pitch+.5f*(rod[0]+rod[1]));
+    float mean=.5f*(rod[0]+rod[1]);
+    rodRate+=.1f*((mean-s.rod)/dt-rodRate);
+    s.rod=mean;
+    float path=radius*(s.angle+a.pitch+mean);
+    // 起立回摆的位移不属于用户行驶参考。进入可操控状态时对齐里程零点。
+    if(samples()<=2000)origin=path;
     if(!running){
-        lastGyro=gyro; lastEncoder=enc; origin=path;
+        lastGyro=gyro; lastEncoder=enc;
         running=true;
     }
     float turn=remainderf(gyro-lastGyro,6.28318531f);
@@ -55,7 +60,7 @@ bool Estimate::update(const Attitude &a,const Sample &r,const Height &h,bool rol
     s.yaw+=turn;
     s.yaw+=.002f*symmetric(heading-s.yaw,.18f);
     s.distance=path-origin;
-    s.velocity=radius*(s.speed+a.rate);
+    s.velocity=radius*(s.speed+a.rate+rodRate);
     return true;
 }
 
@@ -136,11 +141,15 @@ bool Controller::feedback(const Sample &r,const Attitude &a,const Height &h,
     const auto &level=h.level;
     float w=level.weight;
     float ext=.5f*(s.length[0]+s.length[1]);
+    // 工作点随腿长变化。模型已显式反馈共摆，轮角只补入其余定子转角。
+    float swing=w*level.angle;
+    float theta=s.angle-origin-reference.position/radius;
+    float stator=steering?0:s.rod;
     float x[24]={
-        s.angle-origin-reference.position/radius,s.speed-v,s.pitch,s.rate,
+        theta+stator+.98f*swing,s.speed-v,s.pitch,s.rate,
         steering?0:s.yaw-reference.yaw,steering?0:s.yawRate-reference.rate,
         r.ref*.01f-v,steering?0:r.differential*.01f-turn,integral,yawIntegral,
-        w*level.angle,w*level.speed,w*.5f*(s.swing[1]-s.swing[0]),w*.5f*(s.da[1]-s.da[0]),
+        swing,w*level.speed,w*.5f*(s.swing[1]-s.swing[0]),w*.5f*(s.da[1]-s.da[0]),
         ext-h.step,.5f*(s.dl[0]+s.dl[1])-h.velocity,
         (s.length[1]-s.length[0])/track,(s.dl[1]-s.dl[0])/track,
         s.roll,s.rollRate,level.pitch_i,level.roll_i,level.trim,level.diff*2/track
@@ -163,7 +172,7 @@ bool Controller::feedback(const Sample &r,const Attitude &a,const Height &h,
         float rise=1.16f*s.speed+26*s.pitch+4.6f*s.rate;
         common+=mix*(rise-common);
     }
-    if(!saturated)integral=symmetric(integral+dt*(x[0]+s.pitch-.98f*x[10]),4.f);
+    if(!saturated)integral=symmetric(integral+dt*(theta+s.pitch+stator),4.f);
     if(!steering && fabsf(difference)<5 && abs(r.ref)+abs(r.differential)<4000)
         yawIntegral=symmetric(yawIntegral+dt*x[4],.5f);
     legs={u[2],u[3],u[4],u[5]};

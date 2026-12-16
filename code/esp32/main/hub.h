@@ -47,7 +47,7 @@ typedef struct {
 typedef struct {
     int phase, target, enabled, peak_speed, peak_slot, peak_mean;
     float mm[2],trim_deg,swing_deg,diff_mm,weight,wheel;
-    unsigned ticks, overruns, peak_compute_us, peak_can_us, saturated;
+    unsigned ticks, overruns, peak_compute_us, peak_can_us, peak_tick_us, saturated;
     float distance, speed, yaw, yaw_rate, turn, target_m, target_yaw, demand, demand_yaw;
     float leg_rate[2], leg_swing[2], leg_swing_rate[2];
     unsigned park_after_s;

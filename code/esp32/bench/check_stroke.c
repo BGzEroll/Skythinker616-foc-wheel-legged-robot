@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include "position_lqi.h"
 #include "height.h"
 enum { SETTLE=LEG_SETTLE };
 #include "stroke.h"
@@ -13,20 +14,19 @@ enum { SETTLE=LEG_SETTLE };
 static void check_height(const JointCalibration *p)
 {
     Height h={0};
-    PositionLoop loop=balance_loop;
     Sample sample={0};
     for(int j=0;j<4;j++)sample.angle[j+j/2]=p->travel[j];
     ControlFrame cmd[2]={0};
     for(int k=0;k<13000;k++){
         int target=k<600?25:k<5500?75:k<8700?37:0;
         memset(cmd,0,sizeof cmd);
-        assert(height_step(&h,target,p,&sample,cmd,&loop,&(Attitude){0},false,&(LegTargets){0}));
+        assert(height_step(&h,target,p,&sample,cmd,&(Attitude){0},false,&(LegTargets){0}));
         if(k==600)assert(h.to==25);
         if(k==5400 || k==8600){
             assert(h.tick==h.ramp && h.to==target);
             for(int j=0;j<2;j++)assert(fabsf(1000*h.extension[j]-target)<.06f);
         }
-        if(k>=11000)assert(!h.age && !loop.extension);
+        if(k>=11000)assert(!h.age && !h.extension[0] && !h.extension[1]);
         float t=h.ramp?(float)h.tick/h.ramp:0;
         float x=h.from+(h.to-h.from)*t*t*t*(10+t*(6*t-15));
         double d=.061+.001*x,r=hypot(.03,d);
@@ -65,9 +65,8 @@ static void check_level(void)
         for(int k=0;k<1000;k++)level_step(&l,&a,true,.025f,0,&(LegTargets){.swing=-sign*.16f,.roll=sign*.09f});
         assert(l.weight==1 && l.trim*sign<-.1f && l.diff*sign>.005f);
         LegState legs[2]={{.angle=.08f},{.angle=-.02f}};
-        PositionLoop pos=balance_loop;
-        for(int k=0;k<400;k++)level_feedback(&l,legs,&pos);
-        assert(fabsf(pos.swing-.98f*.03f)<1e-6f && fabsf(pos.swing_rate)<1e-5f);
+        for(int k=0;k<400;k++)level_feedback(&l,legs);
+        assert(fabsf(l.angle-.03f)<1e-6f && fabsf(l.speed)<1e-5f);
         for(int k=0;k<1600;k++)level_step(&l,&a,true,.037f,0,&(LegTargets){.swing=-sign*.3f});
         assert(fabsf(l.trim+.24f*sign)<.00001f);
         for(int k=0;k<1000;k++)level_step(&l,&a,false,.025f,0,&(LegTargets){0});

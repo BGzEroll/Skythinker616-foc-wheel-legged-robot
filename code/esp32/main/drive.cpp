@@ -72,7 +72,6 @@ static const char *control(Status *s,Sample prev)
 {
     int origin[4],park_tick=-1;
     float heading=0,integral[4]={};
-    PositionLoop position=balance_loop;
     rover::Controller controller;
     Height height={};
     int speeds[4][5]={0},sum[4]={};
@@ -116,7 +115,7 @@ static const char *control(Status *s,Sample prev)
                 if(sum[j]>d->peak_mean)d->peak_mean=sum[j];
                 if(sum[j]>5*250)return "平衡关节速度超出工作范围";
             }
-            if(i>=PARK_TRANSFER+2000 && !height_step(&height,goal<0?0:goal,&joints,&prev,cmd,&position,&a,drive_level() && goal>=0,&controller.legs))
+            if(i>=PARK_TRANSFER+2000 && !height_step(&height,goal<0?0:goal,&joints,&prev,cmd,&a,drive_level() && goal>=0,&controller.legs))
                 return "VMC 解算失败";
         }
         bool steering=down || i<PARK_FINISH+200;
@@ -147,6 +146,7 @@ static const char *control(Status *s,Sample prev)
             s->message=down?"正在折腿":i<PARK_FINISH?"正在起立":goal<0?"正在收腿":"自主平衡";
             motor_publish();
         }
+        d->peak_tick_us=std::max(d->peak_tick_us,unsigned(esp_timer_get_time())-start);
         if(!period_wait())d->overruns++;
     }
 }
@@ -176,6 +176,8 @@ void drive_run(Status *s)
         s->drive.enabled=0;
         s->drive.wheel=s->drive.turn=0;
         s->drive.demand=s->drive.demand_yaw=0;
+        s->drive.speed=s->drive.yaw_rate=0;
+        s->drive.coupled=false;
     }
     for(int i=0;i<changed;i++)
         if(!wheel_slot(i+1) && !transfer_params(s,i,s->setup.saved+i))error="关节参数恢复失败";

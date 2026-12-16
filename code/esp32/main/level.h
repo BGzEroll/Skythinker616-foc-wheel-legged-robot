@@ -1,6 +1,5 @@
 #pragma once
 #include "leg_control.h"
-#include "position_lqi.h"
 
 typedef struct {
     float pitch_i,roll_i,trim,diff,angle,speed,weight;
@@ -41,12 +40,10 @@ static inline void level_step(Level *l,const Attitude *a,bool enabled,float step
     l->lift=symmetric(w*target->lift,fminf(.0015f,fmaxf(0,fminf(step,.075f-step)-fabsf(l->diff))));
 }
 
-static inline void level_feedback(Level *l,const LegState legs[2],PositionLoop *position)
+static inline void level_feedback(Level *l,const LegState legs[2])
 {
     float angle=.5f*((legs[0].angle-legs[0].angle0)+(legs[1].angle-legs[1].angle0));
     float delta=.1f*(angle-l->angle);
     l->angle+=delta;
     l->speed+=.05f*(500*delta-l->speed);
-    position->swing=.98f*l->weight*l->angle;
-    position->swing_rate=.65f*l->weight*l->speed;
 }

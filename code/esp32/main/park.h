@@ -1,6 +1,5 @@
 #pragma once
 #include "leg_control.h"
-#include "position_lqi.h"
 /* 斜向停车。S1/S5 收到车身上方，S2/S4 两膝支撑，S3 在前、S6 在后。 */
 enum { PARK_RAMP=1280, PARK_LEAD=80, PARK_END=PARK_LEAD+PARK_RAMP, PARK_FINISH=PARK_END+180,
        PARK_TRANSFER=PARK_LEAD+PARK_RAMP*2/5, PARK_LAND=PARK_LEAD+PARK_RAMP*3/5 };
@@ -74,6 +73,7 @@ static float park_steer(Sample *r,const Attitude *a,float heading,int k,bool dow
 }
 
 #ifndef __cplusplus
+#include "position_lqi.h"
 /* 历史 C 台架的固定增益对照。 */
 static void wheel_output(Sample *r,float reference,const WheelHistory *history,bool steering,int *yaw_origin)
 {

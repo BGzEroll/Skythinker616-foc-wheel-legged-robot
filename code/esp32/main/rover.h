@@ -8,13 +8,13 @@ constexpr float radians=6.283185307f/4096;
 struct State {
     float angle, speed, pitch, rate, yaw, yawRate, roll, rollRate;
     float length[2], swing[2], dl[2], da[2];
-    float distance, velocity;
+    float distance, velocity, rod;
 };
 
 class Estimate {
     Balance aligned{};
     WheelHistory history{};
-    float heading=0, lastGyro=0, lastEncoder=0, origin=0, rod0[2]{};
+    float heading=0, lastGyro=0, lastEncoder=0, origin=0, rod0[2]{}, rodRate=0;
     bool running=false;
 public:
     State state{};
@@ -29,7 +29,10 @@ public:
     float position=0, yaw=0, speed=0, rate=0;
     void advance(const MotionRequest *input,uint32_t now,bool park);
     bool stopped() const { return speed==0 && rate==0; }
-    unsigned age(uint32_t now) const { return command.mode==MOTION_VELOCITY ? unsigned(int32_t(now-command.stamp)>0 ? (now-command.stamp)/1000 : 0) : 0; }
+    unsigned age(uint32_t now) const {
+        int32_t elapsed=now-command.stamp;
+        return command.mode==MOTION_VELOCITY && elapsed>0 ? elapsed/1000 : 0;
+    }
 };
 
 class Controller {

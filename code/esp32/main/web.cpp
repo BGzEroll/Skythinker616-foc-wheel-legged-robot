@@ -66,10 +66,10 @@ static esp_err_t status(httpd_req_t *r)
     p += sprintf(p,"\"mobile\":%s,\"coupled\":%s,\"distance_mm\":%.2f,\"speed_mm_s\":%.2f,"
                  "\"yaw_deg\":%.3f,\"yaw_dps\":%.3f,\"turn\":%.2f,\"position_ref_mm\":%.2f,\"heading_ref_deg\":%.3f,"
                  "\"v_ref\":%.2f,\"yaw_ref_dps\":%.2f,\"age_ms\":%u,\"peak_compute_us\":%u,\"peak_can_us\":%u,"
-                 "\"saturated\":%u,\"swing\":[%.3f,%.3f],\"swing_dps\":[%.2f,%.2f],\"extension_mm_s\":[%.2f,%.2f]},",
+                 "\"peak_tick_us\":%u,\"saturated\":%u,\"swing\":[%.3f,%.3f],\"swing_dps\":[%.2f,%.2f],\"extension_mm_s\":[%.2f,%.2f]},",
                  d->mobile?"true":"false",d->coupled?"true":"false",1000*d->distance,1000*d->speed,
                  deg*d->yaw,deg*d->yaw_rate,d->turn,1000*d->target_m,deg*d->target_yaw,
-                 1000*d->demand,deg*d->demand_yaw,d->command_age,d->peak_compute_us,d->peak_can_us,d->saturated,
+                 1000*d->demand,deg*d->demand_yaw,d->command_age,d->peak_compute_us,d->peak_can_us,d->peak_tick_us,d->saturated,
                  deg*d->leg_swing[0],deg*d->leg_swing[1],deg*d->leg_swing_rate[0],deg*d->leg_swing_rate[1],
                  1000*d->leg_rate[0],1000*d->leg_rate[1]);
     p += sprintf(p,"\"late\":%u,\"overrun\":%u,",s.late,s.overrun);

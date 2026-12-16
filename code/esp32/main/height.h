@@ -10,7 +10,7 @@ typedef struct {
 } Height;
 
 static inline bool height_step(Height *h,int target,const JointCalibration *p,const Sample *prev,
-                        ControlFrame cmd[2],PositionLoop *position,
+                        ControlFrame cmd[2],
                         const Attitude *a,bool enabled,const LegTargets *target_legs)
 {
     if(!target && !h->age)return true;
@@ -43,7 +43,6 @@ static inline bool height_step(Height *h,int target,const JointCalibration *p,co
         h->extension[j]=leg->length-leg->length0;
     }
     if(h->release==LEG_SETTLE)*h=(Height){0};
-    position->extension=.5f*(h->extension[0]+h->extension[1]);
-    level_feedback(&h->level,h->legs,position);
+    level_feedback(&h->level,h->legs);
     return true;
 }
