@@ -75,11 +75,6 @@ static bool recover_cycle(const Plan *p,Sample *current)
                 standby=ch=='H';
                 continue;
             }
-            if(i>=transfer && ch>='0' && ch<='4'){
-                position.filter_ms=2*(ch-'0');
-                printf("FILTER %d %d\n",i,position.filter_ms);
-                continue;
-            }
             if(i>=transfer && ch>='a' && ch<='e'){
                 position.integral_pct=50+25*(ch-'a');
                 printf("INTEGRAL %d %u\n",i,position.integral_pct);

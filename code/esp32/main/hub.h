@@ -22,6 +22,8 @@ typedef struct {
     Action action;
     Setup setup;
     int profile;
+    unsigned park_after_s;
+    bool align_only;
     int count, slot;
     UID target[SLOT_COUNT];
     uint8_t *image;
@@ -36,10 +38,21 @@ typedef struct {
 } Result;
 enum { DRIVE_IDLE, DRIVE_PREPARE, DRIVE_RISE, DRIVE_BALANCE, DRIVE_RETURN, DRIVE_PARK, DRIVE_FAULT };
 enum { DRIVE_ESTOP=-2, DRIVE_STOP=-1, DRIVE_MAX_MM=75 };
+typedef enum { MOTION_HOLD, MOTION_VELOCITY, MOTION_DISTANCE } MotionMode;
+typedef struct {
+    MotionMode mode;
+    float linear, angular;  /* m/s、rad/s 或相对位移 m、rad */
+    uint32_t stamp;
+} MotionRequest;
 typedef struct {
     int phase, target, enabled, peak_speed, peak_slot, peak_mean;
     float mm[2],trim_deg,swing_deg,diff_mm,weight,wheel;
-    unsigned ticks, overruns;
+    unsigned ticks, overruns, peak_compute_us, peak_can_us, saturated;
+    float distance, speed, yaw, yaw_rate, turn, target_m, target_yaw, demand, demand_yaw;
+    float leg_rate[2], leg_swing[2], leg_swing_rate[2];
+    unsigned park_after_s;
+    bool mobile, coupled, align_only;
+    unsigned command_age;
     bool off;
 } DriveStatus;
 
@@ -89,6 +102,8 @@ void motor_init(void);
 bool drive_command(int target);
 int drive_target(void);
 bool drive_level(void);
+bool request_motion(MotionRequest request);
+bool take_motion(MotionRequest *request);
 void set_level(bool enabled);
 void drive_run(Status *s);
 bool transfer_params(Status *s,int i,const Params *write);

@@ -1,0 +1,170 @@
+#include <cmath>
+#include <algorithm>
+#include "rover.h"
+
+namespace rover {
+using std::clamp;
+
+bool Estimate::update(const Attitude &a,const Sample &r,const Height &h,bool rolling)
+{
+    int angles[6]={0,0,r.angle[2],0,0,r.angle[5]};
+    int speeds[6]={0,0,r.wheel[0],0,0,r.wheel[1]};
+    const int signs[]={1,1};
+    // 两帧控制帧发送后才锁定编码器快照。用 B 帧结束时刻近似两轮的共同时间。
+    if(!balance_align(&aligned,&history,r.us+250,&a,angles,speeds,signs))return false;
+    auto &s=state;
+    s.angle=aligned.aligned_angle;
+    s.speed=aligned.aligned_speed;
+    s.pitch=a.pitch; s.rate=a.rate;
+    s.roll=a.roll; s.rollRate=a.roll_rate; s.yawRate=a.yaw_rate;
+    if(!rolling)return true;
+    float rod[2], u[2], d;
+    for(int side=0;side<2;side++){
+        int j=2*side,k=3*side,dir=side?1:-1;
+        float front=-.154685f+dir*offset(r.angle[k],joints.travel[j])*radians;
+        float rear=3.296278f+dir*offset(r.angle[k+1],joints.travel[j+1])*radians;
+        if(!vmc_position(front,rear,&u[side],&d))return false;
+        // 轮编码器的定子固定在前小腿，纯滚动时须补回其相对转角。
+        rod[side]=atan2f(d-.05f*sinf(front),u[side]-.03f-.05f*cosf(front));
+        if(!running)rod0[side]=rod[side];
+        rod[side]-=rod0[side];
+        const auto &l=h.legs[side];
+        s.length[side]=h.extension[side];
+        s.swing[side]=l.angle-l.angle0;
+        s.dl[side]=l.rate_length;
+        s.da[side]=l.rate_angle;
+    }
+    const float *q=a.q;
+    float gyro=atan2f(2*(q[0]*q[3]+q[1]*q[2]),1-2*(q[2]*q[2]+q[3]*q[3]));
+    float enc=(radius*((history.wheel_sum[1]-history.wheel_sum[0])*radians+rod[1]-rod[0])
+               -(u[1]-u[0]))/track;
+    float path=radius*(s.angle+a.pitch+.5f*(rod[0]+rod[1]));
+    if(!running){
+        lastGyro=gyro; lastEncoder=enc; origin=path;
+        running=true;
+    }
+    float turn=remainderf(gyro-lastGyro,6.28318531f);
+    lastGyro=gyro;
+    // 以陀螺为主，轮差提供慢速漂移约束。抑制打滑产生的跳变。
+    heading+=clamp(enc-lastEncoder,-.02f,.02f);
+    lastEncoder=enc;
+    s.yaw+=turn;
+    s.yaw+=.002f*symmetric(heading-s.yaw,.18f);
+    s.distance=path-origin;
+    s.velocity=radius*(s.speed+a.rate);
+    return true;
+}
+
+void Reference::advance(const MotionRequest *input,uint32_t now,bool park)
+{
+    if(input){
+        command=*input;
+        end=position+command.linear;
+        endYaw=yaw+command.angular;
+    }
+    if(park || (command.mode==MOTION_VELOCITY && int32_t(now-command.stamp)>350000))
+        command.mode=MOTION_HOLD;
+    auto axis=[&](float &x,float &v,float target,float goal,float vmax,float accel){
+        float desired=0;
+        if(command.mode==MOTION_VELOCITY)desired=goal;
+        if(command.mode==MOTION_DISTANCE){
+            float delta=target-x;
+            desired=copysignf(fminf(sqrtf(2*accel*fabsf(delta)),vmax),delta);
+            if(fabsf(delta)<2*dt*dt*accel && fabsf(v)<3*dt*accel){x=target;v=0;return;}
+        }
+        v+=symmetric(desired-v,accel*dt);
+        x+=v*dt;
+    };
+    // 只约束运动参考的导数，不处理 LQI 的输出。
+    axis(position,speed,end,command.linear,.075f,.22f);
+    axis(yaw,rate,endYaw,command.angular,.65f,1.7f);
+}
+
+void Controller::output(Sample &r,bool steering,DriveStatus &status)
+{
+    r.ref=lroundf(symmetric(common,40)*100);
+    int room=4000-abs(r.ref);
+    int turn=steering?r.differential:lroundf(100*difference);
+    r.differential=clamp(turn,-room,room);
+    saturated=abs(r.ref)>=4000;
+    if(saturated || turn!=r.differential)++status.saturated;
+}
+
+// 每个节点的双输入设计与六输入设计共享前十个状态。
+static void solve(float mm,unsigned samples,const float *x,bool joint,float *result,float *schedule)
+{
+    int lo=0;
+    float w=smooth((int(samples)-500)/1500.f);
+    if(samples>=2000){
+        float node=clamp(mm*.04f,0.f,3.f);
+        lo=1+std::min(2,int(node));
+        w=node-(lo-1);
+    }
+    auto mix=[=](int row,int col){
+        const float a=joint?coupled[lo][row][col]:dual[lo][row][col];
+        const float b=joint?coupled[lo+1][row][col]:dual[lo+1][row][col];
+        return a+w*(b-a);
+    };
+    for(int i=0;i<(joint?6:2);++i){
+        for(int j=0;j<(joint?24:10);++j)result[i]+=mix(i,j)*x[j];
+    }
+    schedule[0]=mix(0,0);schedule[1]=mix(0,2);schedule[2]=mix(0,8);
+}
+
+bool Controller::feedback(const Sample &r,const Attitude &a,const Height &h,
+                          bool folding,int elapsed,bool steering,bool park,DriveStatus &d)
+{
+    if(!sensors.update(a,r,h,!steering))return false;
+    const auto &s=sensors.state;
+    unsigned n=sensors.samples();
+    if(n==1)origin=s.angle+s.pitch/.325f;
+    MotionRequest next{};
+    bool mobile=!steering && !park && n>=2000;
+    bool received=mobile && take_motion(&next);
+    reference.advance(received?&next:nullptr,r.us,park);
+    float v=reference.speed/radius, turn=reference.rate*(track/(2*radius));
+    const auto &level=h.level;
+    float w=level.weight;
+    float ext=.5f*(s.length[0]+s.length[1]);
+    float x[24]={
+        s.angle-origin-reference.position/radius,s.speed-v,s.pitch,s.rate,
+        steering?0:s.yaw-reference.yaw,steering?0:s.yawRate-reference.rate,
+        r.ref*.01f-v,steering?0:r.differential*.01f-turn,integral,yawIntegral,
+        w*level.angle,w*level.speed,w*.5f*(s.swing[1]-s.swing[0]),w*.5f*(s.da[1]-s.da[0]),
+        ext-h.step,.5f*(s.dl[0]+s.dl[1])-h.velocity,
+        (s.length[1]-s.length[0])/track,(s.dl[1]-s.dl[0])/track,
+        s.roll,s.rollRate,level.pitch_i,level.roll_i,level.trim,level.diff*2/track
+    };
+    float u[6]={},k[3];
+    bool joint=h.age>0;
+    solve(ext*1000,n,x,joint,u,k);
+    // 变高度时使积分输出连续，避免把增益变化当作新的位置误差。
+    if(gainI && (gainI!=k[2] || gainPitch!=k[1])){
+        float change=(gainPosition-k[0])*x[0]+(gainPitch-k[1])*(s.pitch-x[10]);
+        float value=symmetric((gainI*integral+change)/k[2],4.f);
+        u[0]+=k[2]*(value-integral);
+        integral=value;
+    }
+    gainPosition=k[0];gainPitch=k[1];gainI=k[2];
+    common=u[0]+v;
+    difference=symmetric(u[1]+turn,5.f);
+    if(folding){
+        float mix=smooth((elapsed-220)/410.f);
+        float rise=1.16f*s.speed+26*s.pitch+4.6f*s.rate;
+        common+=mix*(rise-common);
+    }
+    if(!saturated)integral=symmetric(integral+dt*(x[0]+s.pitch-.98f*x[10]),4.f);
+    if(!steering && fabsf(difference)<5 && abs(r.ref)+abs(r.differential)<4000)
+        yawIntegral=symmetric(yawIntegral+dt*x[4],.5f);
+    legs={u[2],u[3],u[4],u[5]};
+    d.distance=s.distance;d.speed=s.velocity;
+    d.yaw=s.yaw;d.yaw_rate=s.yawRate;d.turn=r.differential*.01f;
+    d.target_m=reference.position;d.target_yaw=reference.yaw;
+    d.demand=reference.speed;d.demand_yaw=reference.rate;
+    d.mobile=mobile;d.coupled=joint;d.command_age=reference.age(r.us);
+    for(int i=0;i<2;i++){
+        d.leg_rate[i]=s.dl[i]; d.leg_swing[i]=s.swing[i]; d.leg_swing_rate[i]=s.da[i];
+    }
+    return true;
+}
+}

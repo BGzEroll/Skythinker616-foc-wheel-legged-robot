@@ -18,7 +18,7 @@ int main(void)
         balance_step(&b,&h,stamp,&imu,angle,speed,signs,k*.01f);
         if(k<4)assert(!b.evaluations);
         else{
-            float expected=fixed_lqr(.084f,(k-3.5f)*6.2831853f/4096,(k-1.5f)*.1f,0,0,k*.01f);
+            float expected=fixed_lqr(.084f,(k-3.5f)*6.2831853f/4096,(k-3.5f+4384.f/2000)*.1f,0,0,k*.01f);
             assert(fabsf(b.reference-expected)<1e-5f);
         }
     }

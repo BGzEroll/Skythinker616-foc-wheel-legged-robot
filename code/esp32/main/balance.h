@@ -8,7 +8,7 @@ typedef struct {
     uint32_t stamp;
     float q[4];  /* w,x,y,z，车体坐标系到水平坐标系 */
     float bias[3], accel_norm;
-    float pitch, roll, rate, roll_rate;
+    float pitch, roll, rate, roll_rate, yaw_rate;
 } Attitude;
 typedef struct {
     unsigned samples, evaluations;

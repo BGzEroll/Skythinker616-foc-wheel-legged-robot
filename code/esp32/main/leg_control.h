@@ -8,7 +8,7 @@ enum { LEG_SETTLE=150 };
 typedef struct {float kp,kd,swing,damping,support,ki;} LegGains;
 typedef struct {
     LegGains tuning;
-    float length0,angle0,length,angle,dl,da,integral,trim,velocity_mix;
+    float length0,angle0,length,angle,dl,da,integral,trim,velocity_mix,rate_length,rate_angle;
 } LegState;
 
 static inline bool leg_measure(LegState *s,int side,const JointCalibration *p,const Sample *r,
@@ -70,6 +70,8 @@ static inline bool leg_output(LegState *s,int side,const JointCalibration *p,con
     float dir=side?.01f:-.01f;
     float dl=dir*(radial[0]*r->speed[j]+radial[1]*r->speed[j+1]);
     float da=dir*(tangent[0]*r->speed[j]+tangent[1]*r->speed[j+1])/len;
+    s->rate_length=.55f*s->dl+.45f*dl;
+    s->rate_angle=.55f*s->da+.45f*da;
     dl=s->dl+s->velocity_mix*(dl-s->dl);
     da=s->da+s->velocity_mix*(da-s->da);
     float push=2.95f*g.support*support+gain*(1600*g.kp*e+14*g.kd*(velocity-dl))+s->integral;

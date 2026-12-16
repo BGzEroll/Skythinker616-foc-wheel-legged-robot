@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "esp_http_server.h"
+#include "esp_app_desc.h"
 #include "hub.h"
 #include "cJSON.h"
 
@@ -30,11 +31,11 @@ static esp_err_t page(httpd_req_t *r)
 /* HTTP 和 WebSocket 共用 httpd 任务，文本字段全部由固件提供。 */
 static esp_err_t status(httpd_req_t *r)
 {
-    static char json[4608];
+    static char json[6144];
     snapshot(&s);
     char *p = json;
-    p += sprintf(p,"{\"busy\":%d,\"message\":\"%s\",\"scans\":%u,\"devices\":[",
-                 s.busy,s.message ? s.message : "启动中",s.scans);
+    p += sprintf(p,"{\"firmware\":\"%s\",\"busy\":%d,\"message\":\"%s\",\"scans\":%u,\"devices\":[",
+                 esp_app_get_description()->version,s.busy,s.message ? s.message : "启动中",s.scans);
     for (int i=0;i<s.count;i++) {
         Device *d = &s.devices[i];
         DeviceInfo v = d->info;
@@ -57,10 +58,20 @@ static esp_err_t status(httpd_req_t *r)
     const DriveStatus *d=&s.drive;
     p += sprintf(p,"\"drive\":{\"phase\":%d,\"target\":%d,\"left_mm\":%.2f,\"right_mm\":%.2f,"
                  "\"level\":%s,\"weight\":%.3f,\"trim_deg\":%.3f,\"swing_deg\":%.3f,\"diff_mm\":%.3f,\"wheel\":%.2f,"
-                 "\"peak_rad_s\":%.2f,\"peak_slot\":%d,\"mean_peak_rad_s\":%.3f,\"ticks\":%u,\"overruns\":%u,\"enabled\":%d,\"off\":%s},",
+                 "\"peak_rad_s\":%.2f,\"peak_slot\":%d,\"mean_peak_rad_s\":%.3f,\"ticks\":%u,\"overruns\":%u,\"enabled\":%d,\"off\":%s,",
                  d->phase,d->target,d->mm[0],d->mm[1],drive_level()?"true":"false",d->weight,
                  d->trim_deg,d->swing_deg,d->diff_mm,d->wheel,d->peak_speed*.01,d->peak_slot,d->peak_mean*.002,
                  d->ticks,d->overruns,d->enabled,d->off?"true":"false");
+    constexpr float deg=57.29578f;
+    p += sprintf(p,"\"mobile\":%s,\"coupled\":%s,\"distance_mm\":%.2f,\"speed_mm_s\":%.2f,"
+                 "\"yaw_deg\":%.3f,\"yaw_dps\":%.3f,\"turn\":%.2f,\"position_ref_mm\":%.2f,\"heading_ref_deg\":%.3f,"
+                 "\"v_ref\":%.2f,\"yaw_ref_dps\":%.2f,\"age_ms\":%u,\"peak_compute_us\":%u,\"peak_can_us\":%u,"
+                 "\"saturated\":%u,\"swing\":[%.3f,%.3f],\"swing_dps\":[%.2f,%.2f],\"extension_mm_s\":[%.2f,%.2f]},",
+                 d->mobile?"true":"false",d->coupled?"true":"false",1000*d->distance,1000*d->speed,
+                 deg*d->yaw,deg*d->yaw_rate,d->turn,1000*d->target_m,deg*d->target_yaw,
+                 1000*d->demand,deg*d->demand_yaw,d->command_age,d->peak_compute_us,d->peak_can_us,d->saturated,
+                 deg*d->leg_swing[0],deg*d->leg_swing[1],deg*d->leg_swing_rate[0],deg*d->leg_swing_rate[1],
+                 1000*d->leg_rate[0],1000*d->leg_rate[1]);
     p += sprintf(p,"\"late\":%u,\"overrun\":%u,",s.late,s.overrun);
     p += sprintf(p,"\"cycles\":%u,\"us\":%u,\"slots\":[",s.cycles,s.elapsed_us);
     for (int i=0;i<SLOT_COUNT;i++)
@@ -258,23 +269,42 @@ static esp_err_t drive_request(httpd_req_t *r)
     if(httpd_req_get_hdr_value_str(r,"X-Robot",header,sizeof header)!=ESP_OK || strcmp(header,"drive"))
         return httpd_resp_send_err(r,HTTPD_400_BAD_REQUEST,"缺少整车指令标识");
     auto *op=static_cast<const char *>(r->user_ctx);
+    char query[64]={};
+    if(httpd_req_get_url_query_len(r) && httpd_req_get_url_query_str(r,query,sizeof query)!=ESP_OK)
+        return httpd_resp_send_err(r,HTTPD_400_BAD_REQUEST,"参数过长");
+    auto number=[&](const char *key,int lo,int hi,int &out,bool optional=false){
+        char val[8],*end;
+        auto result=httpd_query_key_value(query,key,val,sizeof val);
+        if(result==ESP_ERR_NOT_FOUND && optional)return true;
+        if(result!=ESP_OK)return false;
+        long v=strtol(val,&end,10);
+        if(end==val || *end || v<lo || v>hi)return false;
+        out=v;
+        return true;
+    };
     bool ok;
-    if(!strcmp(op,"start")){
-        Job job={.action=DRIVE};
+    if(!strcmp(op,"start") || !strcmp(op,"align")){
+        int mm=25,seconds=0;
+        if(!number("mm",0,DRIVE_MAX_MM,mm,true) || !number("seconds",6,120,seconds,true))
+            return httpd_resp_send_err(r,HTTPD_400_BAD_REQUEST,"请检查高度或试运行时间");
+        Job job={.action=DRIVE,.profile=mm,.park_after_s=unsigned(seconds),.align_only=!strcmp(op,"align")};
         ok=submit(&job);
     }else if(!strcmp(op,"level_on") || !strcmp(op,"level_off")){
         set_level(!strcmp(op,"level_on"));
         ok=true;
+    }else if(!strcmp(op,"hold")){
+        ok=request_motion({MOTION_HOLD});
+    }else if(!strcmp(op,"velocity") || !strcmp(op,"move")){
+        bool velocity=!strcmp(op,"velocity");
+        int v,w;
+        if(!number(velocity?"v":"mm",velocity?-100:-300,velocity?100:300,v) ||
+           !number(velocity?"w":"deg",velocity?-45:-90,velocity?45:90,w))
+            return httpd_resp_send_err(r,HTTPD_400_BAD_REQUEST,"请检查运动指令");
+        ok=request_motion({velocity?MOTION_VELOCITY:MOTION_DISTANCE,v*.001f,w*.017453293f});
     }else{
         int target=!strcmp(op,"park")?DRIVE_STOP:DRIVE_ESTOP;
-        if(!strcmp(op,"height")){
-            char query[16],mm[4];
-            if(httpd_req_get_url_query_str(r,query,sizeof query)!=ESP_OK ||
-               httpd_query_key_value(query,"mm",mm,sizeof mm)!=ESP_OK ||
-               !*mm || mm[strspn(mm,"0123456789")] || atoi(mm)>DRIVE_MAX_MM)
-                return httpd_resp_send_err(r,HTTPD_400_BAD_REQUEST,"伸长量应为 0–75 mm 的整数");
-            target=atoi(mm);
-        }
+        if(!strcmp(op,"height") && !number("mm",0,DRIVE_MAX_MM,target))
+            return httpd_resp_send_err(r,HTTPD_400_BAD_REQUEST,"伸长量应为 0–75 mm 的整数");
         ok=drive_command(target);
     }
     httpd_resp_set_status(r,ok?"202 Accepted":"409 Conflict");
@@ -370,6 +400,7 @@ void web_init(void)
         {.uri="/ws",.method=HTTP_GET,.handler=websocket,.user_ctx=(void*)1,.is_websocket=true},
 #define DRIVE_ROUTE(op) {.uri="/api/drive/" op,.method=HTTP_POST,.handler=drive_request,.user_ctx=const_cast<char *>(op)}
         DRIVE_ROUTE("level_on"), DRIVE_ROUTE("level_off"),
+        DRIVE_ROUTE("velocity"), DRIVE_ROUTE("move"), DRIVE_ROUTE("hold"), DRIVE_ROUTE("align"),
         DRIVE_ROUTE("start"), DRIVE_ROUTE("park"), DRIVE_ROUTE("estop"), DRIVE_ROUTE("height"),
 #define POST(path,act) {.uri="/api/" path,.method=HTTP_POST,.handler=command,.user_ctx=(void*)act}
         POST("scan",SCAN), POST("blink",BLINK), POST("bind",BIND),

@@ -73,6 +73,8 @@ static float park_steer(Sample *r,const Attitude *a,float heading,int k,bool dow
     return err;
 }
 
+#ifndef __cplusplus
+/* 历史 C 台架的固定增益对照。 */
 static void wheel_output(Sample *r,float reference,const WheelHistory *history,bool steering,int *yaw_origin)
 {
     r->ref=lroundf(fminf(4000,fmaxf(-4000,100*reference)));
@@ -102,3 +104,4 @@ static bool wheel_feedback(Balance *feedback,WheelHistory *history,PositionLoop 
     }
     return true;
 }
+#endif

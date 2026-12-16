@@ -78,8 +78,7 @@ def run(port, packet, trigger, stop, log, camera_ready, *, continuous=False, sho
                             port.write(b'P' if shutdown else b'H')
                             parking = True
                     if balancing and not parking and not short_cycle:
-                        for name, values, base in (('filter_ms', range(0, 9, 2), b'0'),
-                                                   ('integral_pct', range(50, 151, 25), b'a')):
+                        for name, values, base in (('integral_pct', range(50, 151, 25), b'a'),):
                             entry = trigger.parent/name
                             if entry.exists():
                                 value = entry.read_text().strip()

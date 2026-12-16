@@ -38,6 +38,31 @@
 <div class="presets"><button data-mm="0" disabled>低位</button><button data-mm="25" disabled>25 mm</button><button data-mm="50" disabled>50 mm</button><button data-mm="75" disabled>75 mm</button></div>
 <div class="bar"><button id="level" disabled>主动调平</button><span id="correction" class="sub"></span></div>
 <p class="sub">起立后伸长 25 mm。15–62 mm 可充分调平，接近行程两端时逐步减弱。</p>
+</div>
+<div class="panel">
+<div class="bar"><h2>按住行驶</h2><span id="controller" class="badge">待机</span></div>
+<div class="pad">
+<button data-dir="1,1" disabled>左前</button><button data-dir="1,0" disabled>前进</button><button data-dir="1,-1" disabled>右前</button>
+<button data-dir="0,1" disabled>左转</button><button id="hold" disabled>停住</button><button data-dir="0,-1" disabled>右转</button>
+<button data-dir="-1,1" disabled>倒退左转</button><button data-dir="-1,0" disabled>后退</button><button data-dir="-1,-1" disabled>倒退右转</button>
+</div>
+<div class="bar"><label>速度 <select id="linear"><option>30</option><option>60</option><option>100</option></select> mm/s</label>
+<label>转速 <select id="angular"><option>10</option><option>20</option><option>45</option></select> °/s</label></div>
+<p class="sub">松开后减速并保持位置。速度指令中断 350 ms 后自动减速。</p>
+</div>
+<div class="panel">
+<div class="bar"><h2>相对移动</h2><span class="sub" id="motionRef"></span></div>
+<div class="readings">
+<div><small>里程</small><b id="distance">—</b></div>
+<div><small>速度</small><b id="velocity">—</b></div>
+<div><small>航向</small><b id="heading">—</b></div>
+</div>
+<form id="move">
+<label>距离 / mm<input required type="number" min="-300" max="300" value="0" id="advance"></label>
+<label>转角 / °<input required type="number" min="-90" max="90" value="0" id="rotate"></label>
+<button class="primary" disabled>执行</button>
+</form>
+<p class="sub">正值向前、向左。按当前目标追加位移，执行中可按停住。里程和航向为相对估计值。</p>
 </div></div>
 <div class="bar sub"><span>ESP32 自主运行，关闭网页会继续平衡。离开前请折腿停车。</span><span id="controlRate"></span></div>
 </section>

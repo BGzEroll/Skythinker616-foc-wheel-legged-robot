@@ -62,7 +62,6 @@ def replay_recovery():
             tick = int(line.split()[1])
             if tick==10000:
                 stroke.submit(Path(tmp),request)
-                (Path(tmp)/"filter_ms").write_text("8")
                 (Path(tmp)/"integral_pct").write_text("75")
         return line
     packet = encode([359,209,208,174], [0]*4, [3.15,6.69,3.15,3.15],
@@ -77,7 +76,7 @@ def replay_recovery():
         assert stand_session.run(port, packet, trigger, stop, io.BytesIO(),
                                  camera_ready=lambda: tick < 3000, continuous=True) == (True, True)
         assert (Path(tmp)/"done").exists() and tick >= 50000
-        assert writes.count(b"4")==writes.count(b"b")==1
+        assert writes.count(b"b")==1
         assert writes.count(b"V"+request)==1 and not (Path(tmp)/"stroke.bin").exists()
         assert writes[0] == packet and writes.count(b"S") == 1 and writes[-1] == b"S"
 

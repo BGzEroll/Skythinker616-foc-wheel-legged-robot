@@ -3,15 +3,16 @@
 #include "balance.h"
 
 /* 500 Hz，轮角与俯仰单位 rad。增益对应 settle_lqi.m 第 163 组。 */
-enum { IDLE_FILTER_MS=8, IDLE_INTEGRAL_PCT=100 };
+enum { IDLE_INTEGRAL_PCT=100 };
 typedef struct { float mm, theta, omega, pitch, rate; } Motion;
 typedef struct {
-    float origin, integral, extension, blend, swing, swing_rate, level_filter_ms;
-    unsigned filter_ms, integral_pct;
+    float origin, integral, extension, blend, swing, swing_rate;
+    unsigned integral_pct;
     bool fixed_gain;
 } PositionLoop;
-static const PositionLoop balance_loop={.filter_ms=IDLE_FILTER_MS,.integral_pct=IDLE_INTEGRAL_PCT};
+static const PositionLoop balance_loop={.integral_pct=IDLE_INTEGRAL_PCT};
 
+#ifndef __cplusplus
 static float position_lqi(PositionLoop *c,const Balance *b,const Attitude *a,float previous,Motion m)
 {
     /* 由初始虚拟位置定位，不指定静止俯仰。低频负载由第六状态消除。 */
@@ -38,13 +39,8 @@ static float position_lqi(PositionLoop *c,const Balance *b,const Attitude *a,flo
         u+=c->blend*(high-u);
         c->blend=blend;
     }
-    /* 低位输出平滑，随实测伸长过渡到高位参数。 */
-    float scale=1;
-    if(b->evaluations>=2000){
-        float low=1-c->blend;
-        u=previous+(u-previous)*(2/(2+c->filter_ms*low+c->level_filter_ms));
-        scale+=low*(c->integral_pct*.01f-1);
-    }
+    float scale=b->evaluations>=2000 ? 1+(1-c->blend)*(c->integral_pct*.01f-1) : 1;
     c->integral+=.002f*scale*(theta+p);
     return u;
 }
+#endif

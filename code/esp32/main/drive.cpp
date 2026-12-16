@@ -4,7 +4,8 @@
 #include "freertos/task.h"
 #include "robot_axes.h"
 #include "park.h"
-#include "height.h"
+#include "rover.h"
+#include <algorithm>
 
 static const char *prepare(Status *s,Sample *idle,int *changed)
 {
@@ -35,24 +36,53 @@ static const char *prepare(Status *s,Sample *idle,int *changed)
             return "请等待关节静止";
         vTaskDelay(4);
     }
-    return park_aligned(&joints,idle) ? NULL : "请先摆回对角折腿姿态";
+    return s->drive.align_only || park_aligned(&joints,idle) ? NULL : "请先摆回对角折腿姿态";
+}
+
+// 仅在双膝已经支撑时收拢两根自由臂。单独请求，完成后断驱，不转入起立。
+static const char *align_park(Sample prev)
+{
+    int origin[4];
+    for(int j=0;j<4;j++)origin[j]=extension(&joints,&prev,j);
+    for(int i=0;i<425;i++){
+        Attitude a;
+        balance_read(&a);
+        if(drive_target()<0)return "已取消归位";
+        if(a.samples<=IMU_ZERO || uint32_t(esp_timer_get_time()-a.stamp)>15000 ||
+           fabsf(a.pitch)>.18f || fabsf(a.roll)>.18f)return "双膝支撑姿态异常";
+        ControlFrame cmd[2]={};
+        for(int j=0;j<4;j++){
+            int q=extension(&joints,&prev,j);
+            bool support=j==1 || j==2;
+            if(abs(q-parked[j])>(support?90:195) || abs(prev.speed[j])>240)
+                return "不在折腿归位范围内";
+            if(support)continue;
+            float error=origin[j]+(parked[j]-origin[j])*smooth(i/300.f)-q;
+            float v=symmetric(.028f*error+.0035f*prev.speed[j],1.8f);
+            cmd[j/2].joint[j%2]=4*lroundf(v*smooth((425-i)/60.f)/.030f);
+        }
+        if(!exchange_uq(i,cmd,&prev,false) || prev.valid!=15)return "归位反馈异常";
+        if(!period_wait())return "归位周期超时";
+    }
+    return nullptr;
 }
 
 /* CAN 任务独占总线。网页只改目标，控制周期与请求、连接寿命无关。 */
 static const char *control(Status *s,Sample prev)
 {
-    int origin[4],yaw_origin=0,park_tick=-1;
+    int origin[4],park_tick=-1;
     float heading=0,integral[4]={};
     PositionLoop position=balance_loop;
-    WheelHistory history={};
-    Balance feedback={};
+    rover::Controller controller;
     Height height={};
     int speeds[4][5]={0},sum[4]={};
     DriveStatus *d=&s->drive;
     for(int i=0;;i++){
+        unsigned start=esp_timer_get_time();
         int goal=drive_target();
         if(goal==DRIVE_ESTOP)return "已立即停机";
-        if(goal==DRIVE_STOP && !height.age && i>=PARK_FINISH && park_tick<0)park_tick=i;
+        if(d->park_after_s && unsigned(i)>=500*d->park_after_s)goal=DRIVE_STOP;
+        if(goal==DRIVE_STOP && controller.stopped() && !height.age && i>=PARK_FINISH && park_tick<0)park_tick=i;
         bool down=park_tick>=0;
         int k=down?i-park_tick:i;
         if(down && k>=PARK_FINISH)return NULL;
@@ -86,18 +116,22 @@ static const char *control(Status *s,Sample prev)
                 if(sum[j]>d->peak_mean)d->peak_mean=sum[j];
                 if(sum[j]>5*250)return "平衡关节速度超出工作范围";
             }
-            if(i>=PARK_TRANSFER+2000 && !height_step(&height,goal<0?0:goal,&joints,&prev,cmd,&position,&a,drive_level() && goal>=0))
+            if(i>=PARK_TRANSFER+2000 && !height_step(&height,goal<0?0:goal,&joints,&prev,cmd,&position,&a,drive_level() && goal>=0,&controller.legs))
                 return "VMC 解算失败";
         }
         bool steering=down || i<PARK_FINISH+200;
         if(steering)park_steer(&r,&a,heading,k,down);
         bool balancing=i>=PARK_TRANSFER && (!down || k<PARK_LAND);
-        if(balancing)wheel_output(&r,feedback.reference,&history,steering,&yaw_origin);
+        if(balancing)controller.output(r,steering,*d);
         if(!exchange_uq(i,cmd,&r,true))return "CAN 反馈超时";
+        unsigned received=esp_timer_get_time();
         if(r.valid!=63)return "电机反馈无效";
         if((!down || balancing) && i>=PARK_TRANSFER-10 &&
-           !wheel_feedback(&feedback,&history,&position,&r,&a,folding,down?k:PARK_END-i) &&
+           !controller.feedback(r,a,height,folding,down?k:PARK_END-i,steering,goal<0,*d) &&
            i>=PARK_TRANSFER-1)return "轮速与姿态时间未对齐";
+        unsigned now=esp_timer_get_time();
+        d->peak_can_us=std::max(d->peak_can_us,received-r.us);
+        d->peak_compute_us=std::max(d->peak_compute_us,r.us-start+now-received);
         prev=r;
         d->ticks=i+1;
         d->enabled=r.enabled;
@@ -126,7 +160,7 @@ void drive_run(Status *s)
     const char *error=prepare(s,&idle,&changed);
     if(!error){
         period_start();
-        error=control(s,idle);
+        error=s->drive.align_only ? align_park(idle) : control(s,idle);
         period_stop();
     }
     can_send(STOP_ALL,NULL,0);
@@ -137,13 +171,15 @@ void drive_run(Status *s)
     if(!error && !park_aligned(&joints,&idle))error="折腿未到位";
     zero[0]=zero[1]=(JointFrame){.sequence=1,.flags=WHEEL_SPEED};
     s->drive.off=exchange(1,zero,&idle) && !idle.enabled && idle.valid==48 && off;
+    s->drive.mobile=false;
     if(s->drive.off){
         s->drive.enabled=0;
-        s->drive.wheel=0;
+        s->drive.wheel=s->drive.turn=0;
+        s->drive.demand=s->drive.demand_yaw=0;
     }
     for(int i=0;i<changed;i++)
         if(!wheel_slot(i+1) && !transfer_params(s,i,s->setup.saved+i))error="关节参数恢复失败";
     if(!s->drive.off)error="六轴断驱回读失败";
     s->drive.phase=error?DRIVE_FAULT:DRIVE_IDLE;
-    s->message=error?error:"已折腿停车";
+    s->message=error?error:s->drive.align_only?"已归位断驱":"已折腿停车";
 }

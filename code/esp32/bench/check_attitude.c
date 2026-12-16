@@ -29,6 +29,7 @@ int main(void)
     assert(fabsf(a.pitch)<1e-5f);
     float yaw[]={.02f,-.04f,1.01f};
     for(int i=0;i<IMU_HZ;i++)attitude_update(&a,g,yaw,.005f);
+    assert(fabsf(a.yaw_rate-1)<1e-5f);
     assert(fabsf(a.q[3]-sinf(.5f))<1e-5f);
     float norm=0;
     for(int j=0;j<4;j++)norm+=a.q[j]*a.q[j];

@@ -58,6 +58,14 @@ function renderDrive(blocked){
     !ready?'等待六台电机和姿态传感器就绪。':
     (d.off?'已确认六轴断驱。':'')+'从对角折腿姿态启动，停车后回到原姿态。'
   const locked=!online||pending||d.phase!==3
+  const mobile=online && d.phase===3 && d.mobile
+  for(const b of document.querySelectorAll('.pad button,#move button'))b.disabled=!mobile
+  if(!mobile)releaseDirection()
+  $('controller').textContent=!mobile?'等待平衡':d.coupled?'六输入 LQI':'双输入 LQI'
+  $('distance').textContent=mobile?Math.round(d.distance_mm)+' mm':'—'
+  $('velocity').textContent=mobile?Math.round(d.speed_mm_s)+' mm/s':'—'
+  $('heading').textContent=mobile?d.yaw_deg.toFixed(1)+'°':'—'
+  $('motionRef').textContent=mobile?'目标 '+Math.round(d.position_ref_mm)+' mm · '+d.heading_ref_deg.toFixed(1)+'°':''
   $('height').disabled=locked
   $('level').disabled=!online||pending
   $('level').textContent=d.level?'关闭调平':'开启调平'
@@ -74,7 +82,43 @@ function showGoal(mm){
 async function drive(op){
   if(await post('drive/'+op,null,{'X-Robot':'drive'}) && ws.readyState===1)ws.send('?')
 }
-for(const id of ['start','park','estop'])$(id).onclick=()=>drive(id)
+let pressed=null
+function releaseDirection(){
+  if(!pressed)return
+  clearTimeout(pressed.timer)
+  pressed=null
+  if(online && state.drive.mobile)drive('hold')
+}
+async function renewDirection(button){
+  const [v,w]=button.dataset.dir.split(',')
+  const cmd='velocity?v='+v*$('linear').value+'&w='+w*$('angular').value
+  try{
+    const response=await fetch('/api/drive/'+cmd,{method:'POST',headers:{'X-Robot':'drive'}})
+    if(!response.ok)throw Error(await response.text())
+    if(pressed===button)button.timer=setTimeout(()=>renewDirection(button),100)
+  }catch(e){releaseDirection();notice(e.message)}
+}
+for(const b of document.querySelectorAll('[data-dir]')){
+  b.onpointerdown=e=>{
+    if(pressed||e.button!==0||b.disabled)return
+    b.setPointerCapture(e.pointerId)
+    pressed=b
+    renewDirection(b)
+  }
+  b.onlostpointercapture=b.onpointerup=b.onpointercancel=releaseDirection
+  b.oncontextmenu=e=>e.preventDefault()
+}
+window.addEventListener('blur',releaseDirection)
+document.addEventListener('visibilitychange',releaseDirection)
+$('hold').onclick=()=>pressed?releaseDirection():drive('hold')
+$('move').onsubmit=e=>{
+  e.preventDefault()
+  if(!pressed)drive('move?mm='+$('advance').valueAsNumber+'&deg='+$('rotate').valueAsNumber)
+}
+for(const id of ['start','park','estop'])$(id).onclick=()=>{
+  if(pressed){clearTimeout(pressed.timer);pressed=null}
+  drive(id)
+}
 $('level').onclick=()=>drive(state.drive.level?'level_off':'level_on')
 function setHeight(mm){
   adjusting=false
@@ -141,6 +185,7 @@ async function post(path,body,headers){
   finally{pending=false;render()}
 }
 document.querySelectorAll('nav button').forEach((b,i)=>b.onclick=()=>{
+  releaseDirection()
   document.querySelector('nav .active').classList.remove('active')
   b.classList.add('active')
   $('pageTitle').textContent=b.textContent
@@ -219,7 +264,7 @@ function update(s){
 function connect(){
   ws=new WebSocket('ws://'+location.host+'/ws')
   ws.onmessage=e=>update(JSON.parse(e.data))
-  ws.onclose=()=>setTimeout(connect,3000)
+  ws.onclose=()=>{releaseDirection();setTimeout(connect,3000)}
 }
 async function refresh(){
   if(ws.readyState===1)ws.send('?')

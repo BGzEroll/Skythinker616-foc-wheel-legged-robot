@@ -1,9 +1,9 @@
 idf_component_register(
-    SRCS "main.cpp" "drive.cpp" "wifi.cpp"
+    SRCS "main.cpp" "drive.cpp" "rover.cpp" "wifi.cpp"
          "can.cpp" "motor.cpp" "upgrade.cpp" "config.cpp" "parameters.cpp" "experiment.cpp" "web.cpp"
          "fixed_lqr.cpp" "balance.cpp" "attitude.cpp" "preview.cpp" "vmc.cpp"
     INCLUDE_DIRS "." "../../common"
-    PRIV_REQUIRES esp_wifi esp_event esp_netif nvs_flash esp_http_server
+    PRIV_REQUIRES esp_app_format esp_wifi esp_event esp_netif nvs_flash esp_http_server
                   esp_driver_twai esp_driver_i2c esp_driver_gptimer esp_timer
     EMBED_TXTFILES "../web/index.html" "../web/style.css" "../web/app.js"
 )

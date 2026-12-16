@@ -6,12 +6,12 @@ typedef struct {
     LegState legs[2];
     Level level;
     int age, from, to, tick, ramp, release;
-    float extension[2];
+    float extension[2],step,velocity;
 } Height;
 
-static bool height_step(Height *h,int target,const JointCalibration *p,const Sample *prev,
+static inline bool height_step(Height *h,int target,const JointCalibration *p,const Sample *prev,
                         ControlFrame cmd[2],PositionLoop *position,
-                        const Attitude *a,bool enabled)
+                        const Attitude *a,bool enabled,const LegTargets *target_legs)
 {
     if(!target && !h->age)return true;
     if(!h->release && h->tick==h->ramp && h->to!=target){
@@ -28,15 +28,16 @@ static bool height_step(Height *h,int target,const JointCalibration *p,const Sam
     if(!h->to && h->tick==h->ramp)h->release++;
     float envelope=smooth((k-60)*.01f)*smooth((LEG_SETTLE-h->release)/100.f);
     float moving=smooth(fabsf(velocity)/.018f);
-    level_step(&h->level,a,enabled,step,moving);
+    level_step(&h->level,a,enabled,step,moving,target_legs);
+    h->step=step; h->velocity=velocity;
     for(int j=0;j<2;j++){
         LegState *leg=h->legs+j;
         float blend=smooth((leg->length-leg->length0-.006f)/.022f);
         float travel=moving*h->level.weight;
         leg->tuning=(LegGains){1.30f-.24f*travel,1.05f-.12f*travel,1+(.45f-.15f*travel)*blend,1,1.2f,2};
         leg->velocity_mix=.45f*moving;
-        leg->trim=h->level.trim;
-        float length=step+(j?1:-1)*h->level.diff;
+        leg->trim=h->level.trim+(j?1:-1)*h->level.skew;
+        float length=step+h->level.lift+(j?1:-1)*h->level.diff;
         int mv[2];
         if(!leg_output(leg,j,p,prev,k,length,velocity,envelope,mv,cmd+j))return false;
         h->extension[j]=leg->length-leg->length0;

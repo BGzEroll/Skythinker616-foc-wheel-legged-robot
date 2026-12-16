@@ -10,7 +10,7 @@ using std::atomic_bool;
 #include "driver/gptimer.h"
 #include "can.h"
 
-static QueueHandle_t jobs;
+static QueueHandle_t jobs, motions;
 static SemaphoreHandle_t lock;
 static Status live, view;
 static atomic_int requested;
@@ -31,6 +31,22 @@ bool drive_command(int target)
     if(ok)atomic_store(&requested,target);
     xSemaphoreGive(lock);
     return ok;
+}
+bool request_motion(MotionRequest request)
+{
+    xSemaphoreTake(lock,portMAX_DELAY);
+    bool ok=view.drive.phase==DRIVE_BALANCE && view.drive.mobile && drive_target()>=0;
+    if(ok){
+        request.stamp=esp_timer_get_time();
+        xQueueOverwrite(motions,&request);
+    }
+    xSemaphoreGive(lock);
+    return ok;
+}
+
+bool take_motion(MotionRequest *request)
+{
+    return xQueueReceive(motions,request,0)==pdTRUE;
 }
 static constexpr UID empty{};
 
@@ -55,7 +71,8 @@ bool submit(const Job *job)
     bool ok = !view.busy && xQueueSend(jobs, job, 0);
     if (ok) {
         if (job->action==DRIVE){
-            atomic_store(&requested,25);
+            xQueueReset(motions);
+            atomic_store(&requested,job->profile);
             view.drive=DriveStatus{.phase=DRIVE_PREPARE};
         }
         if (job->action==EXPERIMENT) prepare_test();
@@ -221,7 +238,7 @@ static void worker(void *arg)
             motor_publish();
             continue;
         }
-        if(j.action==DRIVE)live.drive=DriveStatus{.phase=DRIVE_PREPARE};
+        if(j.action==DRIVE)live.drive=DriveStatus{.phase=DRIVE_PREPARE,.park_after_s=j.park_after_s,.align_only=j.align_only};
         live.busy = true;
         live.message = "处理中";
         motor_publish();
@@ -277,6 +294,7 @@ void motor_init(void)
     balance_start();
     lock = xSemaphoreCreateMutex();
     jobs = xQueueCreate(1,sizeof(Job));
+    motions = xQueueCreate(1,sizeof(MotionRequest));
     config_load(&live.setup);
     xTaskCreatePinnedToCore(worker, "can", 12288, NULL, 22, NULL, 1);
 }

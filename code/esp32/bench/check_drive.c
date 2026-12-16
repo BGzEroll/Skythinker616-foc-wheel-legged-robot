@@ -90,6 +90,7 @@ void balance_read(Attitude *a){
         .pitch=.03f+.01f*sinf(t*9),.rate=.09f*cosf(t*9),.q={1,0,0,.002f*sinf(t)}
     };
 }
+bool take_motion(MotionRequest *request){(void)request;return false;}
 bool drive_level(void){return true;}
 int drive_target(void){
     if(!active)return 0;

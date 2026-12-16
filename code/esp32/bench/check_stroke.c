@@ -20,7 +20,7 @@ static void check_height(const JointCalibration *p)
     for(int k=0;k<13000;k++){
         int target=k<600?25:k<5500?75:k<8700?37:0;
         memset(cmd,0,sizeof cmd);
-        assert(height_step(&h,target,p,&sample,cmd,&loop,&(Attitude){0},false));
+        assert(height_step(&h,target,p,&sample,cmd,&loop,&(Attitude){0},false,&(LegTargets){0}));
         if(k==600)assert(h.to==25);
         if(k==5400 || k==8600){
             assert(h.tick==h.ramp && h.to==target);
@@ -62,17 +62,17 @@ static void check_level(void)
     for(int sign=-1;sign<=1;sign+=2){
         Level l={0};
         Attitude a={.pitch=.04f*sign,.roll=.02f*sign};
-        for(int k=0;k<1000;k++)level_step(&l,&a,true,.025f,0);
+        for(int k=0;k<1000;k++)level_step(&l,&a,true,.025f,0,&(LegTargets){.swing=-sign*.16f,.roll=sign*.09f});
         assert(l.weight==1 && l.trim*sign<-.1f && l.diff*sign>.005f);
         LegState legs[2]={{.angle=.08f},{.angle=-.02f}};
         PositionLoop pos=balance_loop;
         for(int k=0;k<400;k++)level_feedback(&l,legs,&pos);
         assert(fabsf(pos.swing-.98f*.03f)<1e-6f && fabsf(pos.swing_rate)<1e-5f);
-        for(int k=0;k<1600;k++)level_step(&l,&a,true,.037f,0);
+        for(int k=0;k<1600;k++)level_step(&l,&a,true,.037f,0,&(LegTargets){.swing=-sign*.3f});
         assert(fabsf(l.trim+.24f*sign)<.00001f);
-        for(int k=0;k<1000;k++)level_step(&l,&a,false,.025f,0);
+        for(int k=0;k<1000;k++)level_step(&l,&a,false,.025f,0,&(LegTargets){0});
         assert(!l.weight && fabsf(l.trim)<1e-6f && fabsf(l.diff)<1e-6f);
-        for(int k=0;k<1000;k++)level_step(&l,&a,true,.075f,1);
+        for(int k=0;k<1000;k++)level_step(&l,&a,true,.075f,1,&(LegTargets){0});
         assert(!l.weight && !l.pitch_i && !l.roll_i);
     }
 }
@@ -89,7 +89,7 @@ int main(void)
     float raw=position_lqi(&filter,&balance,&level,0,(Motion){0});
     assert(fabsf(raw-2.782816f)<1e-5f);
     balance.evaluations++;
-    assert(fabsf(position_lqi(&filter,&balance,&level,0,(Motion){0})-.2f*raw)<1e-5f);
+    assert(fabsf(position_lqi(&filter,&balance,&level,0,(Motion){0})-raw)<1e-5f);
     balance.aligned_angle=1;
     position_lqi(&filter,&balance,&level,0,(Motion){0});
     assert(fabsf(filter.integral-.002f)<1e-7f);

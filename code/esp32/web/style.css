@@ -71,3 +71,10 @@ a{color:var(--brand)}
 #height{width:100%;margin:0 0 10px;accent-color:var(--brand);height:24px}
 #estop,#estop:hover{background:#b42d2d;color:white;border-color:#952020}
 @media(max-width:820px){.driveGrid{grid-template-columns:1fr;gap:0}.readings{margin:12px 0}.driveGrid .panel{margin-bottom:12px}}
+.pad,#move{display:grid;gap:8px;grid-template-columns:repeat(3,1fr);margin:16px 0}
+.pad button{touch-action:none;user-select:none;min-height:46px;padding:6px}
+.pad button:enabled:active,#hold:enabled{color:white;background:var(--brand)}
+#move{align-items:end;margin-bottom:0}
+#move input{display:block;width:100%;font:inherit;border:1px solid var(--line);border-radius:7px;padding:8px;margin-top:6px}
+#move label{min-width:0}
+#move button{height:40px}

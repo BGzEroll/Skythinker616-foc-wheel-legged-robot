@@ -256,7 +256,6 @@ void app_main(void)
 #else
     PositionLoop position={.fixed_gain=true,.integral_pct=100};
 #if defined(STAND_MANUAL_REAR) && !defined(STAND_SETTLE) && !defined(STAND_ONCE)
-    position.filter_ms=IDLE_FILTER_MS;
 #endif
 #endif
     /* 双轮收到指令后只预填 10 拍插值历史，不等姿态触发。 */
