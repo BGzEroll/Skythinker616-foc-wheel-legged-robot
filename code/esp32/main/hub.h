@@ -1,5 +1,5 @@
 #pragma once
-enum { MOTOR_STATS = 15 };
+enum { MOTOR_STATS = 16 };
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>

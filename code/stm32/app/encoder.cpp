@@ -13,26 +13,33 @@ volatile uint8_t bytes[3];
 volatile unsigned published;
 Rotor rotor[2];
 volatile unsigned count, errors, longest, changed, magnet, magnitude;
-volatile unsigned rejected, timeouts;
+volatile unsigned rejected, timeouts, recoveries, last_bus;
 volatile unsigned started;
 volatile bool releasing;
-volatile bool fresh;
+volatile bool fresh, require_md;
 }
 
-void encoder_configure(int pll, int sf, int fth)
+void encoder_configure(int pll, int sf, int fth, bool wheel)
 {
     __disable_irq();
     observer.configure(pll);
     filter = sf | (fth << 2);
+    require_md = wheel;
+    // 轮板上次未检出磁铁时，在下次参数同步时复查。
+    if (wheel && !(magnet & 0x20)) active_filter = -1;
     __enable_irq();
 }
 
-bool encoder_configured() { return active_filter == int(filter) && fresh; }
+bool encoder_configured()
+{
+    // 轮板依赖转子换相。固定磁场关节沿用角度有效性检查，弱磁另报诊断。
+    return active_filter == int(filter) && fresh && (!require_md || (magnet & 0x20));
+}
 
 #if ENCODER_TRACE
 /* 仅在台架请求后记录一小段逐次 DMA 数据，停机后经 CAN 读取。 */
 static struct { uint16_t dt, raw; int16_t rate; uint16_t phase; } trace[768];
-static volatile unsigned used;
+static volatile uint16_t used;
 static volatile bool recording;
 
 void encoder_record() { used = 0; recording = true; }
@@ -61,7 +68,9 @@ uint32_t encoder_stat(unsigned key)
     case 6: return magnet;
     case 7: return magnitude;
     case 8: return rejected;
-    default: return timeouts;
+    case 9: return timeouts;
+    case 10: return recoveries;
+    default: return last_bus;
     }
 }
 
@@ -144,6 +153,40 @@ static bool read_three(unsigned reg)
     return true;
 }
 
+// 读事务被复位打断时，从机可能还在等待时钟。仅在故障恢复时接管 PB6/PB7。
+static void clear_bus()
+{
+    constexpr unsigned scl = 1u<<6, sda = 1u<<7;
+    last_bus = ((GPIOB->IDR >> 6) & 3u) | (I2C1->SR2 << 16);
+    ++recoveries;
+    I2C1->CR1 = 0;
+    GPIOB->BSRR = scl | sda;
+    GPIOB->CRL = (GPIOB->CRL & 0xffffff) | 0x77000000;
+    auto half_cycle = [] {
+        unsigned t = DWT->CYCCNT;
+        while (DWT->CYCCNT - t < 160) {}
+    };
+    half_cycle();
+    for (int i=0; i<9 && !(GPIOB->IDR & sda); ++i) {
+        GPIOB->BRR = scl;
+        half_cycle();
+        GPIOB->BSRR = scl;
+        half_cycle();
+    }
+    // ES0348 §2.8.7：总线释放后让两条线均翻转，再由 setup 执行 SWRST。
+    if ((GPIOB->IDR & (scl | sda)) == (scl | sda)) {
+        GPIOB->BRR = sda;
+        half_cycle();
+        GPIOB->BRR = scl;
+        half_cycle();
+        GPIOB->BSRR = scl;
+        half_cycle();
+        GPIOB->BSRR = sda;
+        half_cycle();
+    }
+    GPIOB->CRL = (GPIOB->CRL & 0xffffff) | 0xff000000;
+}
+
 static bool setup(unsigned setting)
 {
     I2C1->CR2 = 32;
@@ -155,11 +198,11 @@ static bool setup(unsigned setting)
     I2C1->TRISE = 10;
     I2C1->CR1 = I2C_CR1_PE;
     if (!configure(7, setting) || !read_three(0x0b)) return false;
-    magnet = bytes[0];
+    unsigned status = bytes[0];
     if (!read_three(0x1a)) return false;
-    magnet |= unsigned(bytes[0]) << 8;
+    magnet = status | (unsigned(bytes[0]) << 8);
     magnitude = ((bytes[1] & 15u) << 8) | bytes[2];
-    return (magnet & 0x20) && configure(0x0c, 0);
+    return configure(0x0c, 0);
 }
 
 static void abort_read()
@@ -208,6 +251,7 @@ void encoder_poll()
         unsigned setting = filter;
         fresh = false;
         active_filter = -1;
+        if (state == State::recover && errors) clear_bus();
         if (!setup(setting)) {
             abort_read();
             return;

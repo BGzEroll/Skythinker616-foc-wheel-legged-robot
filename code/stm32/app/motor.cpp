@@ -66,7 +66,7 @@ void motor_config(unsigned slot, const Params *p)
     drive_slot = field_limit = 0;
     if (!p) return;
     const auto *v = p->v;
-    encoder_configure(v[P_PLL], v[P_SF], v[P_FTH]);
+    encoder_configure(v[P_PLL], v[P_SF], v[P_FTH], wheel_slot(slot));
     if (wheel_slot(slot)) {
         if (!v[P_DIR]) return;
         direction = v[P_DIR];
@@ -215,6 +215,7 @@ void motor_query(unsigned key, uint32_t words[2])
     case 9: words[0] = longest; words[1] = unsigned(fault); break;
     case 10: words[0] = encoder_stat(6); words[1] = encoder_stat(7); break;
     case 11: words[0] = encoder_stat(8); words[1] = encoder_stat(9); break;
+    case 15: words[0] = encoder_stat(10); words[1] = encoder_stat(11); break;
     default: encoder_trace(key-16, words);
     }
 }

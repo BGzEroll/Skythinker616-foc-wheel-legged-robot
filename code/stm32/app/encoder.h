@@ -8,7 +8,7 @@ typedef struct {
 } Rotor;
 
 void encoder_init(void);
-void encoder_configure(int pll, int sf, int fth);
+void encoder_configure(int pll, int sf, int fth, bool wheel);
 bool encoder_configured(void);
 void encoder_poll(void);
 Rotor encoder_latest(void);

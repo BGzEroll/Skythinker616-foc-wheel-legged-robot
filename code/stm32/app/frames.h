@@ -11,8 +11,8 @@ constexpr bool paired_flags(unsigned a, unsigned b)
 }
 
 class ControlPair {
-    unsigned seq = 256;
     unsigned stamp = 0;
+    uint16_t seq = 256;
     uint8_t last = 0;
 
 public:
