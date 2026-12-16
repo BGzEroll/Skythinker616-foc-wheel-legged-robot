@@ -59,7 +59,7 @@ function renderDrive(blocked){
     (d.off?'已确认六轴断驱。':'')+'从对角折腿姿态启动，停车后回到原姿态。'
   const locked=!online||pending||d.phase!==3
   const mobile=online && d.phase===3 && d.mobile
-  for(const b of document.querySelectorAll('.pad button,#move button'))b.disabled=!mobile
+  for(const b of document.querySelectorAll('.pad button,#move button,#stick,#hold'))b.disabled=!mobile
   if(!mobile)releaseDirection()
   $('controller').textContent=!mobile?'等待平衡':d.coupled?'六输入 LQI':'双输入 LQI'
   $('distance').textContent=mobile?Math.round(d.distance_mm)+' mm':'—'
@@ -82,31 +82,61 @@ function showGoal(mm){
 async function drive(op){
   if(await post('drive/'+op,null,{'X-Robot':'drive'}) && ws.readyState===1)ws.send('?')
 }
-let pressed=null
+const stick=$('stick')
+let pressed=null, renewal, sending=false
+function center(){
+  pressed=null
+  clearTimeout(renewal)
+  stick.style.removeProperty('--x')
+  stick.style.removeProperty('--y')
+  $('inputSpeed').textContent='0 mm/s · 0 °/s'
+}
 function releaseDirection(){
   if(!pressed)return
-  clearTimeout(pressed.timer)
-  pressed=null
-  if(online && state.drive.mobile)drive('hold')
+  center()
+  if(online && state.drive.mobile)renewDirection()
 }
-async function renewDirection(button){
-  const [v,w]=button.dataset.dir.split(',')
-  const cmd='velocity?v='+v*$('linear').value+'&w='+w*$('angular').value
+// 只允许一条在途速度指令。响应到达后使用最新杆量，松开时优先发送停住。
+async function renewDirection(){
+  if(sending)return
+  const active=pressed
+  let cmd='hold'
+  if(active){
+    const v=Math.round(active.v*$('linear').value)
+    const w=Math.round(active.w*$('angular').value)
+    cmd='velocity?v='+v+'&w='+w
+    $('inputSpeed').textContent=v+' mm/s · '+w+' °/s'
+  }
+  sending=true
+  const start=performance.now()
   try{
-    const response=await fetch('/api/drive/'+cmd,{method:'POST',headers:{'X-Robot':'drive'}})
+    const response=await fetch('/api/drive/'+cmd,{method:'POST',headers:{'X-Robot':'drive'},signal:AbortSignal.timeout(275)})
     if(!response.ok)throw Error(await response.text())
-    if(pressed===button)button.timer=setTimeout(()=>renewDirection(button),100)
-  }catch(e){releaseDirection();notice(e.message)}
+  }catch(e){center();notice(e.message)}
+  finally{sending=false}
+  if(active!==pressed)renewDirection()
+  else if(pressed)renewal=setTimeout(renewDirection,Math.max(0,55-(performance.now()-start)))
 }
-for(const b of document.querySelectorAll('[data-dir]')){
+for(const b of document.querySelectorAll('[data-dir],#stick')){
   b.onpointerdown=e=>{
     if(pressed||e.button!==0||b.disabled)return
     b.setPointerCapture(e.pointerId)
-    pressed=b
-    renewDirection(b)
+    const [v,w]=b===stick?[0,0]:b.dataset.dir.split(',').map(Number)
+    pressed={id:e.pointerId,v,w,x:e.clientX,y:e.clientY}
+    renewDirection()
   }
-  b.onlostpointercapture=b.onpointerup=b.onpointercancel=releaseDirection
+  b.onlostpointercapture=b.onpointerup=b.onpointercancel=e=>{
+    if(pressed && e.pointerId===pressed.id)releaseDirection()
+  }
   b.oncontextmenu=e=>e.preventDefault()
+}
+stick.onpointermove=e=>{
+  if(!pressed||pressed.id!==e.pointerId)return
+  const axis=d=>Math.min(1,Math.max(-1,d/(stick.clientHeight/2-20)))
+  pressed.v=axis(pressed.y-e.clientY)
+  pressed.w=axis(pressed.x-e.clientX)
+  stick.style.setProperty('--x',-pressed.w*(stick.clientHeight/2-20)+'px')
+  stick.style.setProperty('--y',-pressed.v*(stick.clientHeight/2-20)+'px')
 }
 window.addEventListener('blur',releaseDirection)
 document.addEventListener('visibilitychange',releaseDirection)
@@ -116,7 +146,7 @@ $('move').onsubmit=e=>{
   if(!pressed)drive('move?mm='+$('advance').valueAsNumber+'&deg='+$('rotate').valueAsNumber)
 }
 for(const id of ['start','park','estop'])$(id).onclick=()=>{
-  if(pressed){clearTimeout(pressed.timer);pressed=null}
+  center()
   drive(id)
 }
 $('level').onclick=()=>drive(state.drive.level?'level_off':'level_on')

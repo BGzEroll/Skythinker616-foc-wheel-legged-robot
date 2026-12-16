@@ -108,7 +108,7 @@ void Reference::advance(const MotionRequest *input,uint32_t now,bool park)
     };
     // 只约束运动参考的导数，不处理 LQI 的输出。
     axis(position,speed,end,command.linear,.11f,joystick?.56f:.32f);
-    axis(yaw,rate,endYaw,command.angular,.90f,joystick?3.8f:2.2f);
+    axis(yaw,rate,endYaw,command.angular,.90f,joystick?4.8f:2.2f);
 
     // 倒立摆平坦输出 z = 轮角 + 俯仰 / b。只平滑用户参考，反馈和限幅仍逐拍直通。
     // 两级一阶环节的速度差给出解析导数，避免对测量值差分。
@@ -123,7 +123,7 @@ void Reference::advance(const MotionRequest *input,uint32_t now,bool park)
     // 按 25 mm 联合增益折算为共模轮速，留出模型误差余量。推导见 rover_motion.m。
     // 摇杆换向时先把一部分倾身分给共摆，减小轮速对加速度阶跃的反冲。
     swing=joystick ? -.078f*slope : 0;
-    feedforward=joystick ? -5.4f*acceleration-.18f*jerk : -5.7f*acceleration-.45f*jerk;
+    feedforward=joystick ? -5.3f*acceleration-.26f*jerk : -5.7f*acceleration-.45f*jerk;
 }
 
 void Controller::output(Sample &r,bool steering,DriveStatus &status)
@@ -157,7 +157,7 @@ static void solve(float mm,unsigned samples,const float *x,bool joint,float *res
             result[i]=sum;
         }
         int i=0;
-        for(int j:{0,2,8})schedule[i++]=a[0][j]+w*(b[0][j]-a[0][j]);
+        for(int j:{0,2,8,3})schedule[i++]=a[0][j]+w*(b[0][j]-a[0][j]);
     };
     if(joint)apply(coupled);
     else apply(dual);
@@ -191,7 +191,7 @@ bool Controller::feedback(const Sample &r,const Attitude &a,const Height &h,
         (s.length[1]-s.length[0])/track,(s.dl[1]-s.dl[0])/track,
         s.roll,s.rollRate,level.pitch_i,level.roll_i,level.trim,level.diff*2/track
     };
-    float u[6]={},k[3];
+    float u[6]={},k[4];
     bool joint=h.age>0;
     solve(ext*1000,n,x,joint,u,k);
     // 变高度时使积分输出连续，避免把增益变化当作新的位置误差。
@@ -202,7 +202,11 @@ bool Controller::feedback(const Sample &r,const Attitude &a,const Height &h,
         integral=value;
     }
     gainPosition=k[0];gainPitch=k[1];gainI=k[2];
-    common=u[0]+v+reference.feedforward;
+    // 预摆会带动车体俯仰。以当前可实现的共摆速率提前扣除这部分运动，
+    // 当观测器追上关节时消退，避免把腿部主动运动当成额外的平衡误差。
+    float rateGain=k[3];
+    float coupling=.87f*w*level.assist*rateGain*(.90f*level.trimRate-.65f*level.trimSlow);
+    common=u[0]+v+reference.feedforward-coupling;
     difference=symmetric(u[1]+turn,5.f);
     if(folding){
         float mix=smooth((elapsed-220)/410.f);
@@ -222,7 +226,7 @@ bool Controller::feedback(const Sample &r,const Attitude &a,const Height &h,
             mm(reference.speed),mm(reference.velocity),mm(s.velocity),
             deg(reference.rate),deg(s.yawRate),deg(s.pitch),deg(s.roll),
             deg(level.angle),deg(level.trim),int16_t(lroundf(ext*10000)),
-            int16_t(lroundf(reference.feedforward*100))};
+            int16_t(lroundf((reference.feedforward-coupling)*100))};
     }
     d.distance=s.distance;d.speed=s.velocity;
     d.yaw=s.yaw;d.yaw_rate=s.yawRate;d.turn=r.differential*.01f;

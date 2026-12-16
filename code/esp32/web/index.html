@@ -41,14 +41,17 @@
 </div>
 <div class="panel">
 <div class="bar"><h2>按住行驶</h2><span id="controller" class="badge">待机</span></div>
+<button id="stick" type="button" aria-label="拖动摇杆，向上前进，向左左转，松开停住" disabled>
+<span>前进</span><span>后退</span><span>左转</span><span>右转</span><i></i></button>
+<div class="bar"><output id="inputSpeed">0 mm/s · 0 °/s</output><button id="hold" disabled>停住</button></div>
 <div class="pad">
 <button data-dir="1,1" disabled>左前</button><button data-dir="1,0" disabled>前进</button><button data-dir="1,-1" disabled>右前</button>
-<button data-dir="0,1" disabled>左转</button><button id="hold" disabled>停住</button><button data-dir="0,-1" disabled>右转</button>
+<button data-dir="0,1" disabled>左转</button><span class="sub">点按方向</span><button data-dir="0,-1" disabled>右转</button>
 <button data-dir="-1,1" disabled>倒退左转</button><button data-dir="-1,0" disabled>后退</button><button data-dir="-1,-1" disabled>倒退右转</button>
 </div>
-<div class="bar"><label>速度 <select id="linear"><option>30</option><option>60</option><option>100</option><option>140</option></select> mm/s</label>
-<label>转速 <select id="angular"><option>10</option><option>20</option><option>45</option><option>60</option></select> °/s</label></div>
-<p class="sub">松开后减速并保持位置。速度指令中断 350 ms 后自动减速。</p>
+<div class="bar"><label>速度 <select id="linear"><option>30</option><option>60</option><option>100</option><option>140</option><option>170</option><option>200</option></select> mm/s</label>
+<label>转速 <select id="angular"><option>10</option><option>20</option><option>45</option><option>60</option><option>75</option><option>90</option></select> °/s</label></div>
+<p class="sub">拖动摇杆，或按住方向键。松开后减速保持，速度指令中断 350 ms 后自动减速。</p>
 </div>
 <div class="panel">
 <div class="bar"><h2>相对移动</h2><span class="sub" id="motionRef"></span></div>

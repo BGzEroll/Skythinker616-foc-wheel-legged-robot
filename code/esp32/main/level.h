@@ -3,7 +3,7 @@
 
 typedef struct {
     float pitch_i,roll_i,trim,diff,angle,speed,weight;
-    float skew,lift;
+    float skew,lift,trimRate,trimSlow,assist;
 } Level;
 
 // 上层约束分配前的共摆、差摆、公共高度、差高（以半轮距归一化）。
@@ -34,8 +34,13 @@ static inline void level_step(Level *l,const Attitude *a,bool enabled,float step
     // 只规划关节参考，保留摆角和伸缩的行程包络，轮速不经过这里。
     // 共摆前馈与原调平共用行程和限速。升降时为轴向运动保留速度余量。
     float dynamic=w*fminf(1,fabsf(target->anticipation)*170)*(1-.5f*moving);
-    l->trim+=symmetric((.025f+.007f*dynamic)*(symmetric(trim,limit)-l->trim),
-                       .00044f+.00050f*dynamic);
+    float delta=symmetric((.025f+.007f*dynamic)*(symmetric(trim,limit)-l->trim),
+                          .00044f+.00050f*dynamic);
+    l->trim+=delta;
+    // 只对主动预摆补偿。快速项跟随关节，慢速项估计已进入摆速反馈的部分。
+    l->trimRate+=.08f*(500*delta-l->trimRate);
+    l->trimSlow+=.025f*(l->trimRate-l->trimSlow);
+    l->assist=fmaxf(fminf(1,fabsf(target->anticipation)*125),l->assist-.004f);
     float left=fmaxf(0,limit-fabsf(l->trim));
     l->skew=symmetric(w*target->skew,fminf(left,.012f));
     float diff=.092f*(roll-w*moving*(.29f*a->roll+.010f*a->roll_rate));
