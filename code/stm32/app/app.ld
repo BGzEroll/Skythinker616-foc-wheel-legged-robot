@@ -29,6 +29,7 @@ SECTIONS
     .data :
     {
         __data_start = .;
+        *(.ramfunc)
         *(.data*)
         . = ALIGN(4);
         __data_end = .;

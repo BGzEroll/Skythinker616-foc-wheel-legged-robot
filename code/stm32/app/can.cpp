@@ -63,9 +63,9 @@ bool can_init(void)
     CAN1->FS1R = 15;
     CAN1->FA1R = 15;
     if (!can_start()) return false;
-    NVIC_SetPriority(USB_LP_CAN1_RX0_IRQn, 2);
+    NVIC_SetPriority(USB_LP_CAN1_RX0_IRQn, 3);
     NVIC_EnableIRQ(USB_LP_CAN1_RX0_IRQn);
-    NVIC_SetPriority(CAN1_SCE_IRQn, 2);
+    NVIC_SetPriority(CAN1_SCE_IRQn, 3);
     NVIC_EnableIRQ(CAN1_SCE_IRQn);
     CAN1->IER = CAN_IER_FMPIE0 | CAN_IER_ERRIE | CAN_IER_BOFIE;
     return true;

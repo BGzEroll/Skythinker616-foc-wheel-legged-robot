@@ -14,7 +14,8 @@ volatile unsigned published;
 Rotor rotor[2];
 volatile unsigned count, errors, longest, changed, magnet, magnitude;
 volatile unsigned rejected, timeouts;
-unsigned started;
+volatile unsigned started;
+volatile bool releasing;
 volatile bool fresh;
 }
 
@@ -111,9 +112,9 @@ void encoder_init(void)
     RCC->APB1ENR |= RCC_APB1ENR_I2C1EN;
     DMA1_Channel7->CPAR = (uintptr_t)&I2C1->DR;
     DMA1_Channel7->CMAR = (uintptr_t)bytes;
-    NVIC_SetPriority(DMA1_Channel7_IRQn, 1);
+    NVIC_SetPriority(DMA1_Channel7_IRQn, 2);
     NVIC_SetPriority(I2C1_EV_IRQn, 1);
-    NVIC_SetPriority(I2C1_ER_IRQn, 1);
+    NVIC_SetPriority(I2C1_ER_IRQn, 2);
     NVIC_EnableIRQ(DMA1_Channel7_IRQn);
     NVIC_EnableIRQ(I2C1_EV_IRQn);
     NVIC_EnableIRQ(I2C1_ER_IRQn);
@@ -175,10 +176,23 @@ static void abort_read()
     state = State::recover;
 }
 
+static void start_read()
+{
+    started = DWT->CYCCNT;
+    state = State::reading;
+    DMA1->IFCR = DMA_IFCR_CGIF7;
+    DMA1_Channel7->CNDTR = 2;
+    DMA1_Channel7->CCR = DMA_CCR_MINC | DMA_CCR_TCIE | DMA_CCR_TEIE | DMA_CCR_EN;
+    I2C1->CR2 = 32 | I2C_CR2_LAST | I2C_CR2_DMAEN | I2C_CR2_ITEVTEN | I2C_CR2_ITERREN;
+    I2C1->CR1 = I2C_CR1_PE | I2C_CR1_ACK | I2C_CR1_START;
+}
+
 void encoder_poll()
 {
     if (state == State::reading || (state == State::stop && (I2C1->SR2 & I2C_SR2_BUSY))) {
-        if (DWT->CYCCNT - started < 64000) return;
+        // DMA 可抢占主循环并更新 started，先取时间戳再读当前时间。
+        unsigned since = started;
+        if (DWT->CYCCNT - since < 64000) return;
         ++timeouts;
         abort_read();
     }
@@ -195,13 +209,7 @@ void encoder_poll()
         started = DWT->CYCCNT;
         return;
     }
-    started = DWT->CYCCNT;
-    state = State::reading;
-    DMA1->IFCR = DMA_IFCR_CGIF7;
-    DMA1_Channel7->CNDTR = 2;
-    DMA1_Channel7->CCR = DMA_CCR_MINC | DMA_CCR_TCIE | DMA_CCR_TEIE | DMA_CCR_EN;
-    I2C1->CR2 = 32 | I2C_CR2_LAST | I2C_CR2_DMAEN | I2C_CR2_ITEVTEN | I2C_CR2_ITERREN;
-    I2C1->CR1 = I2C_CR1_PE | I2C_CR1_ACK | I2C_CR1_START;
+    if (state == State::stop) start_read();
 }
 
 extern "C" void I2C1_EV_IRQHandler(void)
@@ -232,6 +240,9 @@ extern "C" void DMA1_Channel7_IRQHandler()
     int raw = ((bytes[0] & 15) << 8) | bytes[1];
     Rotor r = rotor[published];
     unsigned delta = now - r.stamp;
+    // 已经取走两字节。STOP 完成就启动下一帧，让 PLL 与地址传输重叠。
+    if (!releasing && active_filter == int(filter) && !(I2C1->SR2 & I2C_SR2_BUSY))
+        start_read();
     if (!fresh || delta >= servo::stale) {
         observer.reset(r, raw);
     } else {
@@ -270,6 +281,7 @@ extern "C" void DMA1_Channel7_IRQHandler()
 /* 应用更新前等待 DMA 收尾，恢复 v1.0.0 所用的上电滤波设置。 */
 void encoder_release(void)
 {
+    releasing = true;
     unsigned start = DWT->CYCCNT;
     while (state == State::reading && DWT->CYCCNT-start < 64000) {}
     I2C1->CR2 = 32;

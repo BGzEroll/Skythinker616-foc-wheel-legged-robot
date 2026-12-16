@@ -17,4 +17,4 @@ CPPFLAGS += -DENCODER_TRACE=$(TRACE)
 CPPFLAGS += -DAS5600_FTH=$(FTH) -DAPP_VERSION=$(VERSION_CODE)
 include ../shared/build.mk
 CC := $(CROSS_COMPILE)g++
-CFLAGS := $(filter-out -std=c11 -Os,$(CFLAGS)) -std=c++17 -O2 -fno-exceptions -fno-rtti -fstack-usage
+CFLAGS := $(filter-out -std=c11 -Os -fdata-sections,$(CFLAGS)) -std=c++17 -O2 -fno-exceptions -fno-rtti -fstack-usage

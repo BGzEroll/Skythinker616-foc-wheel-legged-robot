@@ -117,7 +117,7 @@ void motor_command(unsigned slot, int ref, unsigned flags)
     refresh();
 }
 
-extern "C" void TIM2_IRQHandler()
+extern "C" __attribute__((section(".ramfunc"))) void TIM2_IRQHandler()
 {
     const unsigned start = DWT->CYCCNT;
     TIM2->SR = 0;
@@ -139,7 +139,7 @@ extern "C" void TIM2_IRQHandler()
             // rate 为 Q12 计数/ms。最大预测时间 1.5 ms。
             int horizon = ((age + lead_cycles)*64 + 500)/1000;
             int angle = r.angle + ((r.rate*horizon + 2048) >> 12);
-            phase = direction * (int((int64_t(angle)*phase_scale + 2048) >> 12) + 16384) - zero;
+            phase = direction * (int((unsigned(angle)*phase_scale + 2048) >> 12) + 16384) - zero;
         } else {
             uint32_t v = field;
             phase = uint16_t(v);
@@ -180,13 +180,22 @@ extern "C" void TIM2_IRQHandler()
 
 WheelFeedback motor_feedback(unsigned seq)
 {
-    // 仅在 500 Hz 控制帧配对成功时读取同一份 DMA 快照，再在临界区外打包。
-    __disable_irq();
-    const Rotor r = encoder_latest();
-    const int sum = pi.integral(), u = duty;
-    const bool ok = fault == Fault::none && encoder_configured() && DWT->CYCCNT-r.stamp < stale;
-    const bool enabled = GPIOA->ODR & GPIO_ODR_ODR3;
-    __enable_irq();
+    // CAN 优先级最低。读取期间有 FOC 或 DMA 发布时重读，避免阻塞换相。
+    unsigned tick, sample;
+    Rotor r;
+    int sum, u;
+    bool ok, enabled;
+    do {
+        tick = ticks;
+        sample = encoder_stat(0);
+        __DMB();
+        r = encoder_latest();
+        sum = pi.integral();
+        u = duty;
+        ok = fault == Fault::none && encoder_configured() && DWT->CYCCNT-r.stamp < stale;
+        enabled = GPIOA->ODR & GPIO_ODR_ODR3;
+        __DMB();
+    } while (tick != ticks || sample != encoder_stat(0));
     return {{uint16_t(r.raw | ((seq & 15u)<<12)), int16_t(r.speed*100/65536)},
             wheel_drive(int(int64_t(sum)*100/(1<<20)), u/256, ok, enabled)};
 }
