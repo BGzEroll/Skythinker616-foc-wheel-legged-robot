@@ -13,7 +13,8 @@ build_test() {
         "$test.c" "$@" -lm -o "$out/$(basename "$test")"
 }
 
-build_test ../../stm32/tests/check_foc -fsanitize=undefined -fno-sanitize-recover
+"${CXX:-c++}" -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover \
+    ../../stm32/tests/check_foc.cpp -o "$out/check_foc"
 "$out/check_foc"
 build_test check_attitude -DATTITUDE_KP=1.f ../main/attitude.c
 "$out/check_attitude"

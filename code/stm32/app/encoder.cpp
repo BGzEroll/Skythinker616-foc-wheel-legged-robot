@@ -16,7 +16,7 @@ void encoder_configure(int pll, int sf, int fth)
 int encoder_configured(void) { return active_filter==(int)filter; }
 static volatile uint8_t bytes[2];
 static volatile unsigned busy, published;
-static volatile Rotor rotor[2];
+static Rotor rotor[2];
 static volatile unsigned count, errors, longest, changed;
 static unsigned started;
 
@@ -46,7 +46,9 @@ uint32_t encoder_stat(unsigned key)
 
 Rotor encoder_latest(void)
 {
-    return rotor[published];
+    unsigned index = published;
+    __DMB();
+    return rotor[index];
 }
 
 static int wait_flag(unsigned flag)
@@ -130,7 +132,7 @@ void encoder_poll(void)
     I2C1->CR1 = I2C_CR1_PE | I2C_CR1_ACK | I2C_CR1_START;
 }
 
-void I2C1_EV_IRQHandler(void)
+extern "C" void I2C1_EV_IRQHandler(void)
 {
     unsigned sr = I2C1->SR1;
     if (sr & I2C_SR1_SB) I2C1->DR = 0x6d;
@@ -140,7 +142,7 @@ void I2C1_EV_IRQHandler(void)
     }
 }
 
-void I2C1_ER_IRQHandler(void)
+extern "C" void I2C1_ER_IRQHandler(void)
 {
     I2C1->CR2 = 32;
     I2C1->SR1 = 0;
@@ -148,7 +150,7 @@ void I2C1_ER_IRQHandler(void)
     busy = 2;
 }
 
-void DMA1_Channel7_IRQHandler(void)
+extern "C" void DMA1_Channel7_IRQHandler(void)
 {
     unsigned now = DWT->CYCCNT;
     I2C1->CR1 |= I2C_CR1_STOP;
@@ -183,6 +185,7 @@ void DMA1_Channel7_IRQHandler(void)
     r.stamp = now;
     unsigned next = published ^ 1;
     rotor[next] = r;
+    __DMB();
     published = next;
     ++count;
     unsigned i = used;

@@ -88,10 +88,10 @@ static void management(unsigned cmd, unsigned len, uint8_t value)
     /* v2 的向量表保留字为零，v3 起从实际引导镜像读取版本。 */
     unsigned boot = IAP_VERSION_WORD;
     if (!boot) boot = 2;
-    reply(address, INFO, 1 | (slot << 8) | (boot << 16), APP_VERSION | ((PARAM_SCHEMA | (configured && encoder_configured() ? PARAM_READY : 0u)) << 16), 8);
+    reply(address, INFO, 1 | (slot << 8) | (boot << 16), APP_VERSION | ((PARAM_SCHEMA | (configured && encoder_configured() ? PARAM_READY : 0)) << 16), 8);
 }
 
-void USB_LP_CAN1_RX0_IRQHandler(void)
+extern "C" void USB_LP_CAN1_RX0_IRQHandler(void)
 {
     if (!(CAN1->RF0R & CAN_RF0R_FMP0)) return;
     CAN_FIFOMailBox_TypeDef *rx = &CAN1->sFIFOMailBox[0];
@@ -103,7 +103,7 @@ void USB_LP_CAN1_RX0_IRQHandler(void)
     if (id & CAN_RI0R_IDE) {
         if ((id >> 27) == PARAM_REQ && len == 8) parameters(value,control);
         else if ((id >> 27) == WHEEL_QUERY && len == 2) {
-            uint32_t words[2] = {0};
+            uint32_t words[2] = {};
             motor_query(value & 65535, words);
             reply(address, WHEEL_DATA, words[0], words[1], 8);
         } else management(id >> 27, len, value);

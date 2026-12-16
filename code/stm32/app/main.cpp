@@ -3,7 +3,7 @@
 #include "encoder.h"
 #include "motor.h"
 
-void firmware_main(void)
+extern "C" void firmware_main(void)
 {
     motor_stop();
     clock_init();

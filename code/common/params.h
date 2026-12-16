@@ -26,7 +26,7 @@ enum { PARAM_FIELDS(FIELD_ID) PARAM_COUNT };
 #undef FIELD_ID
 typedef struct { int32_t v[PARAM_COUNT]; } Params;
 typedef struct { uint8_t op, seq; uint16_t key; int32_t value; } ParamFrame;
-_Static_assert(sizeof(ParamFrame)==8,"CAN parameter frame");
+CAN_STATIC_ASSERT(sizeof(ParamFrame)==8,"CAN parameter frame");
 enum {
     PARAM_REQ=0x1e, PARAM_REPLY=0x1f,
     PARAM_WRITE=1, PARAM_READ, PARAM_APPLY, PARAM_CRC, PARAM_FAIL=128,

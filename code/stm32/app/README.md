@@ -4,9 +4,9 @@
 
 ## 开发入口
 
-- [main.c](main.c) 初始化外设，调度连续测角和后台任务。
-- [can.c](can.c) 应答主板查询，处理槽位、控制帧配对和反馈。
-- [motor.c](motor.c) 执行定点调制和轮速 PI，管理输出使能。[encoder.c](encoder.c) 读取 AS5600。
+- [main.cpp](main.cpp) 初始化外设，调度连续测角和后台任务。
+- [can.cpp](can.cpp) 应答主板查询，处理槽位、控制帧配对和反馈。
+- [motor.cpp](motor.cpp) 执行定点调制和轮速 PI，管理输出使能。[encoder.cpp](encoder.cpp) 读取 AS5600。
 
 ## v1.5.4 带载伸缩
 
@@ -24,7 +24,7 @@
 
 ESP32 按完整 UID 下发参数。STM32 仅在槽 3 或 6、参数完整、方向非零且编码器就绪时接受轮速驱动指令。更换电机、相序或磁铁后应先清零方向，重新标定。正速度沿 AS5600 角度递增，本车两轮前进方向均已实测为 +1。下文数值为现有两轮的 v1.4.2 基线。
 
-[encoder.c](encoder.c) 用 I2C1 Fast Mode（PCLK1 32 MHz，CCR 27，约 395 kHz）配合 DMA1 通道 7 连续取角度。仅写易失 CONF，选择 SF=11 和 FTH=000，设置一次 0x0C 指针。每次直接读两字节，取有效的低 12 位。整车起立时主板会将四个关节的 SF 临时改为 0，停车后恢复。可用 `make BUILD_DIR=build/fth FTH=1` 生成快速滤波对照版，独立目录避免复用旧构建。
+[encoder.cpp](encoder.cpp) 用 I2C1 Fast Mode（PCLK1 32 MHz，CCR 27，约 395 kHz）配合 DMA1 通道 7 连续取角度。仅写易失 CONF，选择 SF=11 和 FTH=000，设置一次 0x0C 指针。每次直接读两字节，取有效的低 12 位。整车起立时主板会将四个关节的 SF 临时改为 0，停车后恢复。可用 `make BUILD_DIR=build/fth FTH=1` 生成快速滤波对照版，独立目录避免复用旧构建。
 
 DMA 完成时用 DWT 计时。二阶 PLL 按实际采样间隔推进，带宽参数 450 rad/s。角度为 Q12 计数，速度为 Q12 计数/ms。通过双缓冲发布，TIM2 中断读最新完整快照。主循环在 STOP 结束后启动下一次接收，CAN RX0 中断处理控制和管理帧。
 

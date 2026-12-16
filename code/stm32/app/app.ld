@@ -19,6 +19,13 @@ SECTIONS
         . = ALIGN(4);
     } > APP
 
+    /* 裸机启动只复制 data 和清零 bss，全局对象必须静态初始化。 */
+    .constructors :
+    {
+        KEEP(*(.preinit_array* .init_array* .fini_array* .ctors* .dtors*))
+    } > APP
+    ASSERT(SIZEOF(.constructors) == 0, "dynamic initialization is unsupported")
+
     .data :
     {
         __data_start = .;
@@ -36,4 +43,5 @@ SECTIONS
         . = ALIGN(4);
         __bss_end = .;
     } > RAM
+    ASSERT(__stack_top - __bss_end >= 2048, "insufficient interrupt stack")
 }

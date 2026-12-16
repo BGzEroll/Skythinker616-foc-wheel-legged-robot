@@ -1,6 +1,12 @@
 #pragma once
 #include <stdint.h>
 
+#ifdef __cplusplus
+#define CAN_STATIC_ASSERT static_assert
+#else
+#define CAN_STATIC_ASSERT _Static_assert
+#endif
+
 /* 标准帧用于实时控制。槽位 1..6，仅驻留 RAM。 */
 enum {
     STOP_ALL = 0, CONTROL_A = 0x080, CONTROL_B = 0x081,
@@ -15,6 +21,7 @@ typedef struct {
     int16_t wheel;  /* WHEEL_SPEED 置位时为 0.01 rad/s */
     uint8_t sequence, flags;
 } ControlFrame;
+CAN_STATIC_ASSERT(sizeof(ControlFrame)==8,"CAN control frame");
 
 /* 仅用于支架试验。A/B 两帧分别为左/右，前关节在前，车轮保持关闭。 */
 typedef struct {
@@ -22,7 +29,7 @@ typedef struct {
     uint8_t amplitude[2];    /* 每单位 2 个 PWM 计数，零为关闭 */
     uint8_t sequence, flags;
 } JointFrame;
-_Static_assert(sizeof(JointFrame)==8,"CAN joint field frame");
+CAN_STATIC_ASSERT(sizeof(JointFrame)==8,"CAN joint field frame");
 
 typedef struct {
     uint16_t angle_seq;
@@ -75,7 +82,7 @@ typedef struct {
 
 static inline uint32_t can_crc32(const void *buf, unsigned size)
 {
-    const uint8_t *data = buf;
+    const uint8_t *data = (const uint8_t *)buf;
     uint32_t crc = UINT32_MAX;
     while (size--) {
         crc ^= *data++;

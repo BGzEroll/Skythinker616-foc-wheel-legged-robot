@@ -11,7 +11,7 @@ static volatile uint32_t field;
 static unsigned field_limit;
 static volatile unsigned timeout, fault, armed_trace;
 static int integral, duty;
-static volatile WheelFeedback feedback;
+static WheelFeedback feedback;
 static volatile unsigned ticks, cycles, longest, longest_pi, missed, lag, max_gap;
 static unsigned previous;
 static volatile int peak_pos, peak_neg;
@@ -124,7 +124,7 @@ static int velocity_pi(int speed)
     return u >> 8;
 }
 
-void TIM2_IRQHandler(void)
+extern "C" void TIM2_IRQHandler(void)
 {
     unsigned start = DWT->CYCCNT;
     TIM2->SR = ~TIM_SR_CC4IF;

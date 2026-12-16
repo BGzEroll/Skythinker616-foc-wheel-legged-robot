@@ -1,4 +1,3 @@
-/* gcc -O2 -fsanitize=undefined check_foc.c -lm -o /tmp/check_foc */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -9,7 +8,7 @@ static struct { int CCR1, CCR2, CCR3; } compare_regs;
 
 int main(void)
 {
-    _Static_assert(sizeof(WheelFeedback) == 8, "CAN DLC");
+    static_assert(sizeof(WheelFeedback) == 8, "CAN DLC");
     for (int i=-MOD_LIMIT*100; i<=MOD_LIMIT*100; ++i) {
         uint32_t d = wheel_drive(i, i/100, i&1, (i>>1)&1);
         if (wheel_integral(d) != i || wheel_duty(d) != i/100 ||
