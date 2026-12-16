@@ -181,6 +181,7 @@ extern "C" void DMA1_Channel7_IRQHandler(void)
         if (delta > longest) longest = delta;
         if (jump) ++changed;
     }
+    r.speed = int((int64_t(r.rate)*25133 + 512) >> 10);
     r.raw = raw;
     r.stamp = now;
     unsigned next = published ^ 1;

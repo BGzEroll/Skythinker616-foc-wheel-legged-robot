@@ -4,7 +4,7 @@
 /* angle 和 rate 分别为 Q12 编码器计数和 Q12 计数/ms。 */
 typedef struct {
     unsigned stamp, raw;
-    int angle, rate;
+    int angle, rate, speed;  // speed 为 Q16 rad/s
 } Rotor;
 
 void encoder_init(void);

@@ -1,74 +1,62 @@
 #pragma once
 #include <stdint.h>
 
-/* 线性 SVPWM，等效相电压幅值不超过母线电压 / sqrt(3)。 */
-enum { PWM_TOP = 1600, MOD_LIMIT = 923 }; /* floor(1600/sqrt(3)) */
+constexpr int PWM_TOP = 1600;
+constexpr int MOD_LIMIT = 923; // floor(1600/sqrt(3))
 
-/* 一周 256 段，Q15，末点与首点相同。 */
-static const int16_t sine[257] = {
-    0, 804, 1608, 2410, 3212, 4011, 4808, 5602,
-    6393, 7179, 7962, 8739, 9512, 10278, 11039, 11793,
-    12539, 13279, 14010, 14732, 15446, 16151, 16846, 17530,
-    18204, 18868, 19519, 20159, 20787, 21403, 22005, 22594,
-    23170, 23731, 24279, 24811, 25329, 25832, 26319, 26790,
-    27245, 27683, 28105, 28510, 28898, 29268, 29621, 29956,
-    30273, 30571, 30852, 31113, 31356, 31580, 31785, 31971,
-    32137, 32285, 32412, 32521, 32609, 32678, 32728, 32757,
-    32767, 32757, 32728, 32678, 32609, 32521, 32412, 32285,
-    32137, 31971, 31785, 31580, 31356, 31113, 30852, 30571,
-    30273, 29956, 29621, 29268, 28898, 28510, 28105, 27683,
-    27245, 26790, 26319, 25832, 25329, 24811, 24279, 23731,
-    23170, 22594, 22005, 21403, 20787, 20159, 19519, 18868,
-    18204, 17530, 16846, 16151, 15446, 14732, 14010, 13279,
-    12539, 11793, 11039, 10278, 9512, 8739, 7962, 7179,
-    6393, 5602, 4808, 4011, 3212, 2410, 1608, 804,
-    0, -804, -1608, -2410, -3212, -4011, -4808, -5602,
-    -6393, -7179, -7962, -8739, -9512, -10278, -11039, -11793,
-    -12539, -13279, -14010, -14732, -15446, -16151, -16846, -17530,
-    -18204, -18868, -19519, -20159, -20787, -21403, -22005, -22594,
-    -23170, -23731, -24279, -24811, -25329, -25832, -26319, -26790,
-    -27245, -27683, -28105, -28510, -28898, -29268, -29621, -29956,
-    -30273, -30571, -30852, -31113, -31356, -31580, -31785, -31971,
-    -32137, -32285, -32412, -32521, -32609, -32678, -32728, -32757,
-    -32767, -32757, -32728, -32678, -32609, -32521, -32412, -32285,
-    -32137, -31971, -31785, -31580, -31356, -31113, -30852, -30571,
-    -30273, -29956, -29621, -29268, -28898, -28510, -28105, -27683,
-    -27245, -26790, -26319, -25832, -25329, -24811, -24279, -23731,
-    -23170, -22594, -22005, -21403, -20787, -20159, -19519, -18868,
-    -18204, -17530, -16846, -16151, -15446, -14732, -14010, -13279,
-    -12539, -11793, -11039, -10278, -9512, -8739, -7962, -7179,
-    -6393, -5602, -4808, -4011, -3212, -2410, -1608, -804,
-    0,
+namespace foc {
+// 一周 768 段，三相共用插值系数，相移恰好 256 段。表尾延长 2/3 周消除取模。
+struct SineTable {
+    int16_t value[1281]{};
+
+    constexpr SineTable()
+    {
+        for (int i = 0; i <= 1280; ++i) {
+            int j = i % 384;
+            double x = (j <= 192 ? j : 384-j) * (3.141592653589793 / 384);
+            double y = x, term = x;
+            for (int k = 2; k <= 12; k += 2) {
+                term *= -x*x/(k*(k+1));
+                y += term;
+            }
+            int q = int(y*32768 + .5);
+            if (q > 32767) q = 32767;
+            value[i] = (i/384 & 1) ? -q : q;
+        }
+    }
 };
+inline constexpr SineTable sine{};
 
-static inline int phase_voltage(uint16_t phase, int duty)
+inline int voltage(const int16_t *p, int frac, int duty)
 {
-    unsigned i = phase >> 8;
-    int a = sine[i], b = sine[i+1];
-    int s = a + (((b-a)*(phase & 255) + 128) >> 8);
-    return (int)(((int64_t)s*duty) >> 15);
+    int s = p[0]*256 + (p[1]-p[0])*frac; // Q23
+    return int((int64_t(s)*duty + (1<<22)) >> 23);
 }
 
-/* 电压幅值与舍入残差均用 Q8 PWM 计数。 */
-static inline int compare(int voltage, int *fraction)
+// Q8 余数跨周期累积，保留不足一个 PWM 计数的线电压。
+inline int compare(int voltage, int &fraction)
 {
-    int sum = voltage + *fraction;
-    *fraction = sum & 255;
+    int sum = voltage + fraction;
+    fraction = sum & 255;
     return PWM_TOP/2 + (sum >> 8);
 }
 
-static inline void modulate(unsigned phase, int duty)
+inline void modulate(uint16_t phase, int duty)
 {
     static int residual[3];
-    int a = phase_voltage(phase, duty);
-    int b = phase_voltage(phase + 43691, duty);
-    int c = phase_voltage(phase + 21845, duty);
+    const unsigned index = phase * 3;
+    const int16_t *p = sine.value + (index >> 8);
+    const int frac = index & 255;
+    int a = voltage(p, frac, duty);
+    int b = voltage(p+512, frac, duty);
+    int c = voltage(p+256, frac, duty);
     int hi = a > b ? a : b, lo = a < b ? a : b;
     int center = ((c > hi ? c : hi) + (c < lo ? c : lo)) >> 1;
-    int x = compare(a-center, &residual[0]);
-    int y = compare(b-center, &residual[1]);
-    int z = compare(c-center, &residual[2]);
+    int x = compare(a-center, residual[0]);
+    int y = compare(b-center, residual[1]);
+    int z = compare(c-center, residual[2]);
     TIM2->CCR1 = x;
     TIM2->CCR2 = y;
     TIM2->CCR3 = z;
+}
 }

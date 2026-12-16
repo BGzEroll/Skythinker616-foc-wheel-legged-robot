@@ -68,6 +68,12 @@ Reset_Handler:
 .type Default_Handler, %function
 .thumb_func
 Default_Handler:
+    /* 包括 HardFault 和 NMI，直接拉低 PA3，不依赖栈和 C 运行环境。 */
+    cpsid i
+    ldr r0, =0x40010814
+    movs r1, #8
+    str r1, [r0]
+    dsb
     b .
 .size Default_Handler, . - Default_Handler
 

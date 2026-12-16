@@ -131,7 +131,8 @@ extern "C" void USB_LP_CAN1_RX0_IRQHandler(void)
                 else motor_field(joint, 2u * ((control >> (8*index)) & 255));
             } else motor_command(slot, (int16_t)control, balance ? CONTROL_ENABLE | WHEEL_SPEED : flags);
             union { WheelFeedback feedback; uint32_t words[2]; } f;
-            if (motor_feedback(seq, &f.feedback)) {
+            f.feedback = motor_feedback(seq);
+            {
                 bool extended = field || (wheel_slot(slot) && (flags & WHEEL_SPEED));
                 transmit((FEEDBACK_BASE + slot - 1) << 21, f.words[0], f.words[1], extended ? 8 : 4);
             }
