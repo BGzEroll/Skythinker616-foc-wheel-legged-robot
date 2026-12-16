@@ -1,0 +1,4 @@
+firmware,ticks,overruns,saturated,peak_compute_us,peak_can_us,peak_tick_us,enabled,off,valid,attempts
+1.8.0,42806,0,0,299,1122,1340,0,1,63,1
+1.8.1,46294,0,0,309,1131,1353,0,1,63,1
+1.8.2,40496,0,0,307,1139,1363,0,1,63,1
