@@ -7,8 +7,10 @@
 | 工程 | 职责 | 构建产物 |
 |---|---|---|
 | [ESP32-WROOM-32](esp32/README.md) | 内嵌网页、200 Hz 四元数姿态、500 Hz 平衡与关节控制、六板管理 | `esp32/build/wheel_hub.bin` |
-| [STM32F103C6 应用](stm32/app/README.md) | 六板共用 v1.5.4，连续测角、20 kHz 定点调制、轮板 1 kHz 速度 PI | `stm32/app/build/app-1.5.4.bin` |
+| [STM32F103C6 应用](stm32/app/README.md) | 六板共用 v1.6.0，裸机 C++17、连续测角、20 kHz 速度 PI 与定点调制 | `stm32/app/build/app-1.6.0.bin` |
 | [STM32 引导](stm32/README.md) | 上电引导与 CAN 固件升级 | `stm32/bootloader/build/iap.bin` |
+
+本分支的[轮板架空对照](../仿真/matlab/速度伺服.md)已完成。上述整车动作的实测来自 v1.5.4，v1.6.0 尚待带载验证。
 
 ## 安装与标定
 
@@ -19,4 +21,4 @@
 
 ## 验证
 
-在仓库根目录执行 `./code/check.sh`，需要 Bash、GCC 和 Python 3。脚本不连接硬件，覆盖定点调制、姿态与时间对齐、MATLAB 增益、五杆解算、升降轨迹和起停流程。[台架工程](esp32/bench/README.md) 单独构建，日常控制无需加载 RAM 镜像。
+在仓库根目录执行 `./code/check.sh`，需要 Bash、GCC、G++ 和 Python 3。脚本不连接硬件，覆盖定点调制、姿态与时间对齐、MATLAB 增益、五杆解算、升降轨迹和起停流程。[台架工程](esp32/bench/README.md) 单独构建，日常控制无需加载 RAM 镜像。

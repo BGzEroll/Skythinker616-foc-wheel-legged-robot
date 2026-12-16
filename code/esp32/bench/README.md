@@ -10,7 +10,7 @@
 python3 capture.py "$HUB" 3 sweep ./左轮扫频 --lifted
 ```
 
-HUB 为包含 http 协议的主控地址。槽 3 左轮、6 右轮。sweep 阶跃扫频、cruise 巡航、bus 12 V 分级与脉冲复用同一套[参考曲线](../main/profile.h)。主控在 CAN 任务本地执行 3500 拍，通信任务负责心跳，750 ms 未收到心跳会结束实验。脚本将整车快照、状态、轮速和逐次 DMA 数据保存在新目录。检查 test.stopped 和行数，早停会保留已采集的轮速行。
+HUB 为包含 http 协议的主控地址。槽 3 左轮、6 右轮。sweep 阶跃扫频、cruise 巡航、bus 12 V 分级与脉冲复用同一套[参考曲线](../main/profile.h)。主控在 CAN 任务本地执行 3500 拍，通信任务负责心跳，750 ms 未收到心跳会结束实验。脚本将整车快照、状态和轮速保存在新目录。v1.6.0 的逐次 DMA 数据仅在轮板使用 `make TRACE=1` 时提供。检查 test.stopped 和行数，早停会保留已采集的轮速行。
 
 ## 历史 v1.4.2 独立 RAM 实验
 
@@ -46,7 +46,7 @@ gcc -I../main -Wall -Wextra -Werror -O2 check_lqr.c ../main/wheel_lqr.c -lm -o /
 
 ## 支架试锁
 
-在本目录用 `idf.py -B build-stand -DSTAND_BENCH=ON build` 生成独立 RAM 镜像。该程序仅适用于 [stand.c](main/stand.c) 中的六个 UID 和绑定，六板 v1.5.4，默认禁驱动车轮。先用管理页临时设置关节 SF=0 和本次幅值上限。重新启动管理应用后核对参数已恢复。
+在本目录用 `idf.py -B build-stand -DSTAND_BENCH=ON build` 生成独立 RAM 镜像。该程序仅适用于 [stand.c](main/stand.c) 中的六个 UID 和绑定，六板 v1.6.0，默认禁驱动车轮。先用管理页临时设置关节 SF=0 和本次幅值上限。重新启动管理应用后核对参数已恢复。
 
 加载 RAM 程序后，程序发停机帧，核对六板，完成 60 次零输出交换才打印 READY 和六轴原始角度。串口 115200，在 180 秒内发 [stand_plan.py](stand_plan.py) 生成的 32 字节小端计划。每组按 S1、S2、S4、S5 排列。依次为起始电角（4×uint16，每圈 65536）、相对电角位移或原始编码器目标（4×int16）、幅值（4×uint8，每单位 15 mV）、单程和保持拍数（2×uint16）、轮速限幅（uint16，0.01 rad/s）、俯仰目标（int16，0.01°），最后为前 28 字节的 CRC32。可用下列命令生成无输出预检包。
 
