@@ -44,10 +44,10 @@ HUB 为包含 http 协议的主控地址。槽 3 左轮、6 右轮。sweep 阶�
 
 自 v1.2.0 起回放额外包含两组 Q 计数器和 768 条连续 R 记录。使用 `python3 extract.py --dma < run.log > dmapllL.csv` 导出。列含义和查询编号见[轮板协议](../../stm32/README.md)。[新数据](../../../仿真/matlab/轮板20kHz.md) 中 fast 为默认阶跃、pll 为首次巡航、pllSteady 为调整预约点后的巡航复测、fth 为快速滤波阶跃，各自附带 dma 前缀的原始数据。旧版状态 179、51 与新版 129、1 的含义不同。
 
-主板 [wheel_lqr](../main/wheel_lqr.c) 计算 35 维反馈、腿长插值和五连杆 VMC 映射。运行 MATLAB 的 `export_wheel_lqr` 后，从本目录核对 C 和 MATLAB 输出。
+历史对照内核 [wheel_lqr](../main/wheel_lqr.cpp) 计算 35 维反馈、腿长插值和五连杆 VMC 映射。运行 MATLAB 的 `export_wheel_lqr` 后，从本目录核对 C 和 MATLAB 输出。
 
 ```sh
-gcc -I../main -Wall -Wextra -Werror -O2 check_lqr.c ../main/wheel_lqr.c -lm -o /tmp/check_lqr
+gcc -I../main -Wall -Wextra -Werror -O2 check_lqr.c ../main/wheel_lqr.cpp -lm -o /tmp/check_lqr -lstdc++
 /tmp/check_lqr < ../../../仿真/matlab/结果/精调/lqr_vectors.csv
 ```
 
@@ -73,15 +73,15 @@ PC 每 45 ms 发一个 ASCII K，超时 250 ms 或收到其他字符会中止。
 在 MATLAB 运行 `fixed_leg_lqr` 后，校验五档节点、区间内插值和越界钳位。
 
 ```sh
-gcc -I../main -Wall -Wextra -Werror -O2 check_fixed.c ../main/fixed_lqr.c -lm -o /tmp/check_fixed
+gcc -I../main -Wall -Wextra -Werror -O2 check_fixed.c ../main/fixed_lqr.cpp -lm -o /tmp/check_fixed -lstdc++
 /tmp/check_fixed < ../../../仿真/matlab/结果/固定腿/fixed_vectors.csv
 ```
 
 姿态、时间戳回绕和轮速对齐的主机测试可直接在本目录执行。
 
 ```sh
-gcc -I../main -O2 check_attitude.c ../main/attitude.c -lm -o /tmp/check_attitude && /tmp/check_attitude
-gcc -I../main -O2 check_preview.c ../main/preview.c ../main/fixed_lqr.c -lm -o /tmp/check_preview && /tmp/check_preview
+gcc -I../main -DATTITUDE_KP=1.f -O2 check_attitude.c ../main/attitude.cpp -lm -o /tmp/check_attitude -lstdc++ && /tmp/check_attitude
+gcc -I../main -O2 check_preview.c ../main/preview.cpp ../main/fixed_lqr.cpp -lm -o /tmp/check_preview -lstdc++ && /tmp/check_preview
 ```
 
 ### 对角折腿起停
@@ -178,7 +178,7 @@ idf.py -B build-stand-vmc-lqi -DSTAND_BENCH=ON -DSTAND_MANUAL_REAR=ON -DSTAND_VM
 
 仅双轮和在线 VMC 默认在接管约 4 秒后平滑共模轮速，时间常数 8 ms。位置积分保持原增益，无指令时继续纠偏。在线伸腿期间按实测伸长量 6–28 mm 逐渐退出平滑。[静止实测与复算](../../../仿真/matlab/静止调参.md)
 
-持续 VMC 会话中，记录目录的 `filter_ms`（0、2、4、6、8）和 `integral_pct`（50、75、100、125、150）供在线比较。用临时文件写好单个整数再重命名。主机读取一次后删除，板端以 FILTER、INTEGRAL 返回拍号和取值。参数仅在当前 RAM 会话生效。
+持续 VMC 会话中，记录目录的 `integral_pct`（50、75、100、125、150）供在线比较。用临时文件写好单个整数再重命名。主机读取一次后删除，板端以 INTEGRAL 返回拍号和取值。参数仅在当前 RAM 会话生效。
 
 ### 同一平衡会话多次伸缩
 

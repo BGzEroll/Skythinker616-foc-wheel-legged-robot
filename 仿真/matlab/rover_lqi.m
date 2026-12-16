@@ -85,6 +85,18 @@ for j=1:numel(points)
     J=U-C;
     fprintf('prior %.6f gain %.6f\n',max(abs(eig(A+B*U))), max(abs(ev)));
 
+    if j==3
+        % 在 25 mm 工作点注入角速度扰动，只验证局部模型中的反馈极性和恢复趋势。
+        x=zeros(24,1);x(4)=.25;x(20)=-.12;
+        recovery=zeros(1501,9);
+        for i=1:size(recovery,1)
+            u=J*x;
+            recovery(i,:)=[.002*(i-1) x(3) x(19) u'];
+            x=A*x+B*u;
+        end
+        cols={'time','pitch','roll','common','diff','swing','skew','lift','rollRequest'};
+        writetable(array2table(recovery(1:5:end,:),'VariableNames',cols),fullfile(out,'impulse.csv'))
+    end
     K(abs(K)<1e-7)=0; J(abs(J)<1e-7)=0;
     simple(:,:,j)=K; whole(:,:,j)=J;
     fprintf('mm %d CAD %.3f,%.4f worst %.6f\n',mm,a,b0,worst);disp(K(1,:))

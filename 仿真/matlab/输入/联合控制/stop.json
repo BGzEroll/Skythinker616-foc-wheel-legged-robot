@@ -1,0 +1,209 @@
+{
+  "firmware": "1.8.0",
+  "slots": [
+    {
+      "slot": 1,
+      "version": 1248,
+      "boot": 3
+    },
+    {
+      "slot": 2,
+      "version": 1248,
+      "boot": 3
+    },
+    {
+      "slot": 3,
+      "version": 1248,
+      "boot": 3
+    },
+    {
+      "slot": 4,
+      "version": 1248,
+      "boot": 3
+    },
+    {
+      "slot": 5,
+      "version": 1248,
+      "boot": 3
+    },
+    {
+      "slot": 6,
+      "version": 1248,
+      "boot": 3
+    }
+  ],
+  "message": "已折腿停车",
+  "drive": {
+    "phase": 0,
+    "target": 0,
+    "left_mm": 0.0,
+    "right_mm": 0.0,
+    "level": true,
+    "weight": 0.0,
+    "trim_deg": 0.0,
+    "swing_deg": 0.0,
+    "diff_mm": 0.0,
+    "wheel": 0.0,
+    "peak_rad_s": 1.29,
+    "peak_slot": 2,
+    "mean_peak_rad_s": 0.97,
+    "ticks": 9920,
+    "overruns": 0,
+    "enabled": 0,
+    "off": true,
+    "mobile": false,
+    "coupled": false,
+    "distance_mm": -0.13,
+    "speed_mm_s": 0.0,
+    "yaw_deg": 0.061,
+    "yaw_dps": 0.0,
+    "turn": 0.0,
+    "position_ref_mm": 0.0,
+    "heading_ref_deg": 0.0,
+    "v_ref": 0.0,
+    "yaw_ref_dps": 0.0,
+    "age_ms": 0,
+    "peak_compute_us": 330,
+    "peak_can_us": 1187,
+    "peak_tick_us": 1378,
+    "saturated": 0,
+    "swing": [
+      0.0,
+      0.0
+    ],
+    "swing_dps": [
+      0.0,
+      0.0
+    ],
+    "extension_mm_s": [
+      0.0,
+      0.0
+    ]
+  },
+  "stop_check": {
+    "reason": "",
+    "invalid": 0,
+    "valid": 63,
+    "attempts": 1,
+    "boards": [
+      [
+        0,
+        0,
+        85,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        1,
+        0
+      ],
+      [
+        0,
+        0,
+        9298,
+        0
+      ],
+      [
+        0,
+        0,
+        1,
+        0
+      ]
+    ]
+  },
+  "sample": {
+    "late": 0,
+    "overrun": 0,
+    "cycles": 1000,
+    "us": 2000471,
+    "stop_check": {
+      "reason": "",
+      "invalid": 0,
+      "valid": 63,
+      "attempts": 1,
+      "boards": [
+        [
+          0,
+          0,
+          86,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          9319,
+          0
+        ],
+        [
+          0,
+          0,
+          1,
+          0
+        ]
+      ]
+    },
+    "slots": [
+      {
+        "count": 1000,
+        "angle": 1846,
+        "speed": 6
+      },
+      {
+        "count": 1000,
+        "angle": 1049,
+        "speed": 18
+      },
+      {
+        "count": 1000,
+        "angle": 2463,
+        "speed": -38
+      },
+      {
+        "count": 1000,
+        "angle": 2182,
+        "speed": -44
+      },
+      {
+        "count": 1000,
+        "angle": 492,
+        "speed": -30
+      },
+      {
+        "count": 1000,
+        "angle": 959,
+        "speed": 15
+      }
+    ]
+  }
+}
