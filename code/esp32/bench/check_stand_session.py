@@ -115,6 +115,31 @@ def replay_parking():
         assert [v for v in writes if v!=b'K']==[packet,b'H',b'G',b'P']
 
 
+def replay_low_cycle():
+    packet = encode([359,209,208,174], [0]*4, [4.8]*4, [855,3454,509,3690],
+                    move=8, hold=1800, speed_limit=40, vmc_lqi=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp)
+        (out/'trigger').touch()
+        (out/'PARK').touch()
+        writes = []
+        def stream():
+            yield b"RECOVER\nREADY 1793 1076 2919 2155 571 113\n"
+            yield b"BALANCING 592 280 -1043\n"
+            assert b'P' not in writes
+            yield b"T 3250 450 0 0 0 0 0\n"
+            assert writes[-2:]==[b'P',b'K']
+            yield b""
+            assert writes[-1]==b'S'
+            yield b"OFF 0 15 0 48\nSTOP 6000 1 1\nFINISH\n"
+        frames = stream()
+        port = SimpleNamespace(read=lambda n: next(frames), write=writes.append)
+        with patch.object(stand_session.time, 'monotonic', side_effect=[0,0,0,1,1.2,6,6.5,11,12,13]):
+            assert stand_session.run(port, packet, out/'trigger', out/'STOP', io.BytesIO(),
+                                     camera_ready=lambda: True, continuous=True, short_cycle=True)==(True,True)
+        assert [v for v in writes if v!=b'K']==[packet,b'P',b'S']
+
+
 if __name__ == "__main__":
     locked = encode([359, 209, 208, 174], [0]*4, [1.8]*4, [855, 3454, 509, 3690],
                     hold=1800, pitch=2.25, lock=True)
@@ -126,4 +151,5 @@ if __name__ == "__main__":
         replay(packet, True)
     replay_recovery()
     replay_parking()
+    replay_low_cycle()
     print("PASS: manual1 视频中断不影响双轮及锁腿平衡心跳，手动停机只发送一次")

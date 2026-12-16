@@ -260,18 +260,20 @@ def snapshot(out, name):
     return p['slots']
 
 
-def load(station,out,packet=None,continuous=False,settle=False,vmc=False):
+def load(station,out,packet=None,continuous=False,settle=False,vmc=False,short_cycle=False):
     sys.path.insert(0,str(station))
     import ch
     def ready():
         if continuous and not (settle or vmc):
             return b'STAND_MANUAL_REAR' in (out/'capture.log').read_bytes()
-        for name,col in [('video.csv',0),('left/ts.csv',1)]:
+        cameras=[('video.csv',0)] if short_cycle else [('video.csv',0),('left/ts.csv',1)]
+        for name,col in cameras:
             ts=float((out/name).read_text().splitlines()[-1].split()[col])
             if time.monotonic()-ts>=.6:
                 return False
         marker=b'STAND_VMC_LQI' if vmc and continuous else b'STAND_VMC' if vmc else b'STAND_SETTLE' if settle else b'STAND_ONCE'
-        return marker in (out/'capture.log').read_bytes().splitlines()
+        lines=(out/'capture.log').read_bytes().splitlines()
+        return marker in lines and (not short_cycle or b'IDLE 0 15 0 48' in lines)
     ch.read(.1)
     ch.reset(1)
     time.sleep(.12)
@@ -296,7 +298,7 @@ def load(station,out,packet=None,continuous=False,settle=False,vmc=False):
             print(data.decode(errors='replace'))
             return b'IDLE 0 15 0 48' in data
         with (out/'capture.log').open('wb',buffering=0) as log:
-            return run(port,packet,out/'trigger',out/'STOP',log,ready,continuous=continuous)
+            return run(port,packet,out/'trigger',out/'STOP',log,ready,continuous=continuous,short_cycle=short_cycle)
     finally:
         try:
             port.close()
@@ -318,7 +320,7 @@ def wait_hub():
     raise RuntimeError('主控或六板未恢复')
 
 
-def trial(station,out,video_python,continuous=False,wheels_only=False,settle=False,vmc=False,stroke=6,recovery=None):
+def trial(station,out,video_python,continuous=False,wheels_only=False,settle=False,vmc=False,stroke=6,recovery=None,short_cycle=False):
     if recovery:
         path,marker=RECOVER,b'RECOVER\0'
     elif vmc:
@@ -373,11 +375,14 @@ def trial(station,out,video_python,continuous=False,wheels_only=False,settle=Fal
                    else s['lqrMatch'] and s['active']['mechanical_dir']==1 and s['active']['speed_centi']==4000) for s in active):
             raise RuntimeError('测试参数不匹配')
         env=dict(os.environ,OUT=str(out),T=str(out),CAM='http://develop.home.arpa:18086/api')
-        for script in ([] if continuous and not (settle or vmc) else ['camlogfast','csidefast']):
+        cameras=[] if continuous and not (settle or vmc) else ['camlogfast','csidefast']
+        if short_cycle:
+            cameras=['camlogfast']
+        for script in cameras:
             with (out/(script+'.log')).open('wb') as f:
                 recording.append(subprocess.Popen([video_python,str(station/(script+'.py'))],env=env,stdout=f,stderr=f))
         (out/'trigger').touch()
-        state['session']=load(station,out,packet,continuous,settle,vmc)
+        state['session']=load(station,out,packet,continuous,settle,vmc,short_cycle)
     except Exception as e:
         state['error']=str(e)
         raise
@@ -421,6 +426,7 @@ if __name__=='__main__':
     action.add_argument('--lift-front',type=Path,help='前膝着地，S3 侧搭箱')
     action.add_argument('--balance-front',type=Path,help='前膝已搭箱，收腿并接入持续平衡')
     action.add_argument('--park-only',type=Path,help='低位折至对角停车姿态')
+    action.add_argument('--low-cycle',type=Path,help='俯视录像，低位起立后自动折腿停车一次')
     action.add_argument('--diagonal',type=Path,help='从对角折腿姿态起立并持续平衡')
     action.add_argument('--live-vmc',dest='live',type=Path,help='低姿态进入持续平衡，运行中可多次下发 VMC 行程')
     action.add_argument('--recover-balance',dest='balance',type=Path,help='从已搭箱姿态收腿并接入持续 LQI')
@@ -443,7 +449,9 @@ if __name__=='__main__':
         recovery=next((k for k in RECOVERY_MODES if getattr(args,k)),None)
         out=getattr(args,recovery) if recovery else (args.vmc_lqi or args.vmc or args.settle
                                                      or args.wheels_only or args.continuous or args.run)
-        trial(args.station.resolve(),out.resolve(),args.video_python,recovery=recovery,
+        if args.low_cycle:
+            recovery,out='diagonal',args.low_cycle
+        trial(args.station.resolve(),out.resolve(),args.video_python,recovery=recovery,short_cycle=bool(args.low_cycle),
               stroke=args.stroke,continuous=not (args.run or args.vmc),vmc=bool(recovery or args.vmc or args.vmc_lqi),
               wheels_only=bool(args.wheels_only or args.settle),settle=bool(args.settle))
     else:

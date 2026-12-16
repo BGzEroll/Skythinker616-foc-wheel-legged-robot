@@ -3,7 +3,7 @@ import re
 import time
 
 
-def run(port, packet, trigger, stop, log, camera_ready, *, continuous=False):
+def run(port, packet, trigger, stop, log, camera_ready, *, continuous=False, short_cycle=False):
     joints = any(packet[16:20])
     wheels = any(packet[24:26])
     lock = wheels and packet[20:22] == b'\0\0'
@@ -38,7 +38,7 @@ def run(port, packet, trigger, stop, log, camera_ready, *, continuous=False):
                 if continuous:
                     print('已下发台架恢复计划。' if recovery else '已下发持续锁腿计划。' if lock else '已下发双轮平衡与 VMC 伸缩计划。' if joints else '已下发仅双轮计划，四关节关闭。', flush=True)
                 sent = True
-                heartbeat = now
+                started = heartbeat = now
                 deadline = now + 90
         elif not stopped:
             if parking and not parked and b'PARKED ' in incoming:
@@ -54,16 +54,18 @@ def run(port, packet, trigger, stop, log, camera_ready, *, continuous=False):
                 record_until = float('inf')
             if b'\nT ' in incoming and chunk:
                 deadline = float('inf') if continuous else now + 90
-            shutdown = diagonal and (trigger.parent/'SHUTDOWN').exists()
+            shutdown = diagonal and ((trigger.parent/'SHUTDOWN').exists() or
+                                     (short_cycle and now-started>=6.5))
             if now - heartbeat >= .045:
                 # 持续平衡只依赖板上反馈，录像中断不参与运行中的停机判断。
-                if stop.exists() or (shutdown and parked) or (joints and not lock and not balancing and not camera_ready()):
+                expired = short_cycle and now-started>=12
+                if stop.exists() or expired or (shutdown and parked) or (joints and not lock and not balancing and not camera_ready()):
                     port.write(b'S')
                     log.write(b'STOP_REQUEST\n')
                     stopped = True
                     deadline = now + 90
                 else:
-                    if parked and (trigger.parent/'RESUME').exists():
+                    if parked and not short_cycle and (trigger.parent/'RESUME').exists():
                         (trigger.parent/'RESUME').unlink()
                         (trigger.parent/'PARKED').unlink()
                         print('收到再次起立请求。', flush=True)
@@ -71,11 +73,11 @@ def run(port, packet, trigger, stop, log, camera_ready, *, continuous=False):
                         parking = parked = False
                     elif diagonal and not parking:
                         hold = trigger.parent/'PARK'
-                        if shutdown or hold.exists():
+                        if shutdown or (not short_cycle and hold.exists()):
                             hold.unlink(missing_ok=True)
                             port.write(b'P' if shutdown else b'H')
                             parking = True
-                    if balancing and not parking:
+                    if balancing and not parking and not short_cycle:
                         for name, values, base in (('filter_ms', range(0, 9, 2), b'0'),
                                                    ('integral_pct', range(50, 151, 25), b'a')):
                             entry = trigger.parent/name
