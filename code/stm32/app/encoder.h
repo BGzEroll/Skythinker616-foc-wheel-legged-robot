@@ -9,7 +9,7 @@ typedef struct {
 
 void encoder_init(void);
 void encoder_configure(int pll, int sf, int fth);
-int encoder_configured(void);
+bool encoder_configured(void);
 void encoder_poll(void);
 Rotor encoder_latest(void);
 void encoder_record(void);

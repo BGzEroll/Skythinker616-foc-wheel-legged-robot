@@ -1,30 +1,40 @@
 #include "stm32f103x6.h"
 #include "encoder.h"
 
-/* 二阶 PLL 的两个增益，时间单位为 ms，系数采用 Q12。 */
-static int pll_p=3686, pll_i=829;
-static volatile unsigned filter=3 | (AS5600_FTH << 2);
-static volatile int active_filter=-1;
+#include "observer.h"
+
+namespace {
+servo::Observer observer;
+enum class State { recover, reading, stop };
+volatile State state = State::recover;
+volatile unsigned filter = 3 | (AS5600_FTH << 2);
+volatile int active_filter = -1;
+volatile uint8_t bytes[3];
+volatile unsigned published;
+Rotor rotor[2];
+volatile unsigned count, errors, longest, changed, magnet, magnitude;
+volatile unsigned rejected, timeouts;
+unsigned started;
+volatile bool fresh;
+}
 
 void encoder_configure(int pll, int sf, int fth)
 {
-    pll_p=(2*pll*4096+500)/1000;
-    pll_i=(pll*pll*4096+500000)/1000000;
-    filter=sf | (fth << 2);
+    __disable_irq();
+    observer.configure(pll);
+    filter = sf | (fth << 2);
+    __enable_irq();
 }
 
-int encoder_configured(void) { return active_filter==(int)filter; }
-static volatile uint8_t bytes[2];
-static volatile unsigned busy, published;
-static Rotor rotor[2];
-static volatile unsigned count, errors, longest, changed;
-static unsigned started;
+bool encoder_configured() { return active_filter == int(filter) && fresh; }
 
+#if ENCODER_TRACE
 /* 仅在台架请求后记录一小段逐次 DMA 数据，停机后经 CAN 读取。 */
 static struct { uint16_t dt, raw; int16_t rate; uint16_t phase; } trace[768];
-static volatile unsigned used = 768;
+static volatile unsigned used;
+static volatile bool recording;
 
-void encoder_record(void) { used = 0; }
+void encoder_record() { used = 0; recording = true; }
 
 void encoder_trace(unsigned index, uint32_t words[2])
 {
@@ -33,6 +43,12 @@ void encoder_trace(unsigned index, uint32_t words[2])
     words[1] = (uint16_t)trace[index].rate | ((unsigned)trace[index].phase << 16);
 }
 
+#else
+constexpr unsigned used = 0;
+void encoder_record() {}
+void encoder_trace(unsigned, uint32_t *) {}
+#endif
+
 uint32_t encoder_stat(unsigned key)
 {
     switch (key) {
@@ -40,7 +56,11 @@ uint32_t encoder_stat(unsigned key)
     case 1: return errors;
     case 2: return longest;
     case 3: return changed;
-    default: return used;
+    case 5: return used;
+    case 6: return magnet;
+    case 7: return magnitude;
+    case 8: return rejected;
+    default: return timeouts;
     }
 }
 
@@ -97,37 +117,89 @@ void encoder_init(void)
     NVIC_EnableIRQ(DMA1_Channel7_IRQn);
     NVIC_EnableIRQ(I2C1_EV_IRQn);
     NVIC_EnableIRQ(I2C1_ER_IRQn);
-    busy = 2;
 }
 
-void encoder_poll(void)
+// 仅在配置/恢复时读诊断寄存器。正常测角不切换 0x0C 指针。
+static bool read_three(unsigned reg)
 {
-    unsigned now = DWT->CYCCNT;
-    if (busy == 1 && now - started < 64000) return;
-    if (busy || !encoder_configured()) {
-        unsigned setting=filter;
-        active_filter=-1;
-        I2C1->CR2 = 32;
-        DMA1_Channel7->CCR = 0;
-        I2C1->CR1 = I2C_CR1_SWRST;
-        I2C1->CR1 = 0;
-        I2C1->CR2 = 32;
-        I2C1->CCR = I2C_CCR_FS | 27; /* PCLK1 / 81 */
-        I2C1->TRISE = 10;
-        I2C1->CR1 = I2C_CR1_PE;
-        if (!configure(7, setting) || !configure(0x0c, 0)) {
-            ++errors;
+    if (!configure(reg, 0)) return false;
+    unsigned start = DWT->CYCCNT;
+    while (I2C1->SR2 & I2C_SR2_BUSY)
+        if (DWT->CYCCNT - start > 64000) return false;
+    DMA1->IFCR = DMA_IFCR_CGIF7;
+    DMA1_Channel7->CNDTR = 3;
+    DMA1_Channel7->CCR = DMA_CCR_MINC | DMA_CCR_EN;
+    I2C1->CR2 = 32 | I2C_CR2_LAST | I2C_CR2_DMAEN;
+    I2C1->CR1 = I2C_CR1_PE | I2C_CR1_ACK | I2C_CR1_START;
+    if (!wait_flag(I2C_SR1_SB)) return false;
+    I2C1->DR = 0x6d;
+    if (!wait_flag(I2C_SR1_ADDR)) return false;
+    (void)I2C1->SR2;
+    while (!(DMA1->ISR & DMA_ISR_TCIF7))
+        if (DWT->CYCCNT - start > 64000) return false;
+    I2C1->CR1 |= I2C_CR1_STOP;
+    DMA1_Channel7->CCR = 0;
+    I2C1->CR2 = 32;
+    return true;
+}
+
+static bool setup(unsigned setting)
+{
+    I2C1->CR2 = 32;
+    DMA1_Channel7->CCR = 0;
+    I2C1->CR1 = I2C_CR1_SWRST;
+    I2C1->CR1 = 0;
+    I2C1->CR2 = 32;
+    I2C1->CCR = I2C_CCR_FS | 27;
+    I2C1->TRISE = 10;
+    I2C1->CR1 = I2C_CR1_PE;
+    if (!configure(7, setting) || !read_three(0x0b)) return false;
+    magnet = bytes[0];
+    if (!read_three(0x1a)) return false;
+    magnet |= unsigned(bytes[0]) << 8;
+    magnitude = ((bytes[1] & 15u) << 8) | bytes[2];
+    return (magnet & 0x20) && configure(0x0c, 0);
+}
+
+static void abort_read()
+{
+    I2C1->CR2 = 32;
+    DMA1_Channel7->CCR = 0;
+    DMA1->IFCR = DMA_IFCR_CGIF7;
+    I2C1->SR1 = 0;
+    NVIC_ClearPendingIRQ(DMA1_Channel7_IRQn);
+    NVIC_ClearPendingIRQ(I2C1_EV_IRQn);
+    NVIC_ClearPendingIRQ(I2C1_ER_IRQn);
+    ++errors;
+    fresh = false;
+    state = State::recover;
+}
+
+void encoder_poll()
+{
+    if (state == State::reading || (state == State::stop && (I2C1->SR2 & I2C_SR2_BUSY))) {
+        if (DWT->CYCCNT - started < 64000) return;
+        ++timeouts;
+        abort_read();
+    }
+    if (state == State::recover || active_filter != int(filter)) {
+        unsigned setting = filter;
+        fresh = false;
+        active_filter = -1;
+        if (!setup(setting)) {
+            abort_read();
             return;
         }
-        active_filter=setting;
-        busy = 0;
+        active_filter = setting;
+        state = State::stop;
+        started = DWT->CYCCNT;
+        return;
     }
-    if (I2C1->SR2 & I2C_SR2_BUSY) return;
     started = DWT->CYCCNT;
-    busy = 1;
-    DMA1->IFCR = DMA_IFCR_CTCIF7 | DMA_IFCR_CTEIF7 | DMA_IFCR_CHTIF7;
+    state = State::reading;
+    DMA1->IFCR = DMA_IFCR_CGIF7;
     DMA1_Channel7->CNDTR = 2;
-    DMA1_Channel7->CCR = DMA_CCR_MINC | DMA_CCR_TCIE | DMA_CCR_EN;
+    DMA1_Channel7->CCR = DMA_CCR_MINC | DMA_CCR_TCIE | DMA_CCR_TEIE | DMA_CCR_EN;
     I2C1->CR2 = 32 | I2C_CR2_LAST | I2C_CR2_DMAEN | I2C_CR2_ITEVTEN | I2C_CR2_ITERREN;
     I2C1->CR1 = I2C_CR1_PE | I2C_CR1_ACK | I2C_CR1_START;
 }
@@ -144,40 +216,32 @@ extern "C" void I2C1_EV_IRQHandler(void)
 
 extern "C" void I2C1_ER_IRQHandler(void)
 {
-    I2C1->CR2 = 32;
-    I2C1->SR1 = 0;
-    ++errors;
-    busy = 2;
+    abort_read();
 }
 
-extern "C" void DMA1_Channel7_IRQHandler(void)
+extern "C" void DMA1_Channel7_IRQHandler()
 {
     unsigned now = DWT->CYCCNT;
+    if ((DMA1->ISR & (DMA_ISR_TEIF7 | DMA_ISR_TCIF7)) != DMA_ISR_TCIF7 ||
+        (I2C1->SR1 & (I2C_SR1_BERR | I2C_SR1_ARLO | I2C_SR1_AF | I2C_SR1_OVR)))
+        return abort_read();
     I2C1->CR1 |= I2C_CR1_STOP;
     DMA1_Channel7->CCR = 0;
-    DMA1->IFCR = DMA_IFCR_CTCIF7;
-    busy = 0;
-    /* 两块板设置 SF=11 后高字节的保留位 bit7 会置位。 */
-    unsigned raw = ((bytes[0] & 15u) << 8) | bytes[1];
+    DMA1->IFCR = DMA_IFCR_CGIF7;
+    state = State::stop;
+    int raw = ((bytes[0] & 15) << 8) | bytes[1];
     Rotor r = rotor[published];
     unsigned delta = now - r.stamp;
-    int jump = ((raw - r.raw + 2048) & 4095) - 2048;
-    if (count && delta < 32000 && (jump < -8 || jump > 8)) {
-        ++errors;
-        return;
-    }
-    if (!count || delta >= 32000) {
-        r.angle = raw << 12;
-        r.rate = 0;
+    if (!fresh || delta >= servo::stale) {
+        observer.reset(r, raw);
     } else {
-        /* 按 DMA 实际间隔更新。 */
-        int dt = (delta * 64 + 500) / 1000; /* ms, Q12 */
-        int pred = r.angle + ((r.rate * dt) >> 12);
-        int e = ((int)(raw << 12) - pred + (1<<23)) & 0xffffff;
-        e -= 1<<23;
-        int de = (int)(((int64_t)e * dt) >> 12);
-        r.angle = (pred + ((de * pll_p) >> 12)) & 0xffffff;
-        r.rate = __SSAT(r.rate + ((de * pll_i) >> 12), 19);
+        int jump = ((raw - int(r.raw) + 2048) & 4095) - 2048;
+        if (!servo::plausible(jump, delta)) {
+            ++errors;
+            ++rejected;
+            return;
+        }
+        observer.update(r, raw, delta);
         if (delta > longest) longest = delta;
         if (jump) ++changed;
     }
@@ -188,22 +252,26 @@ extern "C" void DMA1_Channel7_IRQHandler(void)
     rotor[next] = r;
     __DMB();
     published = next;
+    fresh = true;
     ++count;
+#if ENCODER_TRACE
     unsigned i = used;
-    if (i < 768) {
+    if (recording) {
         trace[i].dt = delta;
         trace[i].raw = raw;
         trace[i].rate = r.rate >> 3; /* Q9，覆盖 ±98 rad/s */
         trace[i].phase = r.angle >> 8;
         used = i + 1;
+        if (i == 767) recording = false;
     }
+#endif
 }
 
 /* 应用更新前等待 DMA 收尾，恢复 v1.0.0 所用的上电滤波设置。 */
 void encoder_release(void)
 {
     unsigned start = DWT->CYCCNT;
-    while (busy == 1 && DWT->CYCCNT-start < 64000) {}
+    while (state == State::reading && DWT->CYCCNT-start < 64000) {}
     I2C1->CR2 = 32;
     DMA1_Channel7->CCR = 0;
     configure(7, 0);

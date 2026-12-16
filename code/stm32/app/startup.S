@@ -19,7 +19,9 @@
     .word Default_Handler
 .endr
 .word USB_LP_CAN1_RX0_IRQHandler
-.rept 7
+.word Default_Handler
+.word CAN1_SCE_IRQHandler
+.rept 5
     .word Default_Handler
 .endr
 .word TIM2_IRQHandler

@@ -11,6 +11,9 @@ IMAGE := app-$(APP_VERSION)
 SCRIPT := app.ld
 SOURCES := main.cpp can.cpp encoder.cpp motor.cpp
 FTH ?= 0
+TRACE ?= 0
+BUILD_DIR ?= build$(if $(filter 1,$(TRACE)),/trace)$(if $(filter-out 0,$(FTH)),/fth-$(FTH))
+CPPFLAGS += -DENCODER_TRACE=$(TRACE)
 CPPFLAGS += -DAS5600_FTH=$(FTH) -DAPP_VERSION=$(VERSION_CODE)
 include ../shared/build.mk
 CC := $(CROSS_COMPILE)g++

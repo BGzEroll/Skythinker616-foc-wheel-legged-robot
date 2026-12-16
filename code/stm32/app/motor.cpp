@@ -204,6 +204,8 @@ void motor_query(unsigned key, uint32_t words[2])
     case 7: words[0] = peak_pos; words[1] = -peak_neg; break;
     case 8: words[0] = saturated; words[1] = pi_count; break;
     case 9: words[0] = longest; words[1] = unsigned(fault); break;
+    case 10: words[0] = encoder_stat(6); words[1] = encoder_stat(7); break;
+    case 11: words[0] = encoder_stat(8); words[1] = encoder_stat(9); break;
     default: encoder_trace(key-16, words);
     }
 }

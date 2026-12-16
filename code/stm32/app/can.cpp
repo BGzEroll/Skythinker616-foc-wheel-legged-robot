@@ -1,4 +1,5 @@
 #include "can.h"
+#include "frames.h"
 #include "bxcan.h"
 #include "motor.h"
 #include "encoder.h"
@@ -38,8 +39,18 @@ static void parameters(uint32_t low, uint32_t high)
     reply(address,PARAM_REPLY,packet.w[0],packet.w[1],8);
 }
 
-static uint32_t control_a, joints_a;
-static unsigned seq_a = 256;  /* 0..255 是有效序号。 */
+static servo::ControlPair pair;
+static unsigned invalid, dropped, overruns, bus_off;
+
+extern "C" void CAN1_SCE_IRQHandler()
+{
+    CAN1->MSR = CAN_MSR_ERRI;
+    if (CAN1->ESR & CAN_ESR_BOFF) {
+        ++bus_off;
+        pair.reset();
+        motor_trip(Fault::bus);
+    }
+}
 
 bool can_init(void)
 {
@@ -54,7 +65,9 @@ bool can_init(void)
     if (!can_start()) return false;
     NVIC_SetPriority(USB_LP_CAN1_RX0_IRQn, 2);
     NVIC_EnableIRQ(USB_LP_CAN1_RX0_IRQn);
-    CAN1->IER = CAN_IER_FMPIE0;
+    NVIC_SetPriority(CAN1_SCE_IRQn, 2);
+    NVIC_EnableIRQ(CAN1_SCE_IRQn);
+    CAN1->IER = CAN_IER_FMPIE0 | CAN_IER_ERRIE | CAN_IER_BOFIE;
     return true;
 }
 
@@ -75,7 +88,7 @@ static void management(unsigned cmd, unsigned len, uint8_t value)
         motor_config(0,0);
         written=configured=0;
         slot = value;
-        seq_a = 256;
+        pair.reset();
         break;
     case IDENTIFY:
         motor_identify();
@@ -99,43 +112,62 @@ extern "C" void USB_LP_CAN1_RX0_IRQHandler(void)
     uint32_t control = rx->RDHR;
     uint32_t value = rx->RDLR;
     uint8_t seq = control >> 16;
-    CAN1->RF0R = CAN_RF0R_RFOM0;
+    if (CAN1->RF0R & CAN_RF0R_FOVR0) {
+        ++overruns;
+        pair.reset();
+    }
+    CAN1->RF0R = CAN_RF0R_RFOM0 | CAN_RF0R_FOVR0;
     if (id & CAN_RI0R_IDE) {
         if ((id >> 27) == PARAM_REQ && len == 8) parameters(value,control);
         else if ((id >> 27) == WHEEL_QUERY && len == 2) {
             uint32_t words[2] = {};
-            motor_query(value & 65535, words);
+            switch (value & 65535) {
+            case 12: words[0] = invalid; words[1] = dropped; break;
+            case 13: words[0] = overruns; words[1] = bus_off; break;
+            case 14: words[0] = CAN1->ESR; words[1] = CAN1->TSR; break;
+            default: motor_query(value & 65535, words);
+            }
             reply(address, WHEEL_DATA, words[0], words[1], 8);
         } else management(id >> 27, len, value);
     } else if ((id >> 21) == STOP_ALL) {
         motor_stop();
-        seq_a = 256;
-    } else if (slot && len == 8) {
-        if ((id >> 21) == CONTROL_A) {
-            control_a = control;
-            joints_a = value;
-            seq_a = seq;
-        } else if (seq == seq_a) {
-            seq_a = 256;
-            if (slot <= 3) {
-                control = control_a;
-                value = joints_a;
-            }
-            unsigned flags = control >> 24;
-            bool balance = flags == FIXED_BALANCE || flags == VMC_BALANCE;
-            bool field = (flags == JOINT_FIELD || balance) && !wheel_slot(slot);
-            if (field && configured) {
-                unsigned index = (slot-1)%3;
-                uint16_t joint = value >> (16*index);
-                if (balance) motor_field(joint & 0xff00, (joint & 255) * (flags == VMC_BALANCE ? 4u : 2u));
-                else motor_field(joint, 2u * ((control >> (8*index)) & 255));
-            } else motor_command(slot, (int16_t)control, balance ? CONTROL_ENABLE | WHEEL_SPEED : flags);
-            union { WheelFeedback feedback; uint32_t words[2]; } f;
-            f.feedback = motor_feedback(seq);
-            {
-                bool extended = field || (wheel_slot(slot) && (flags & WHEEL_SPEED));
-                transmit((FEEDBACK_BASE + slot - 1) << 21, f.words[0], f.words[1], extended ? 8 : 4);
-            }
+        pair.reset();
+    } else if (slot) {
+        if (len != 8) {
+            pair.reset();
+            ++invalid;
+            return;
         }
+        if ((id >> 21) == CONTROL_A) {
+            pair.first(value, control, DWT->CYCCNT);
+            return;
+        }
+        if (!pair.accept(control, DWT->CYCCNT, motor_busy())) {
+            ++invalid;
+            return;
+        }
+        if (slot <= 3) {
+            control = pair.control;
+            value = pair.joints;
+        }
+        unsigned flags = control >> 24;
+        bool balance = flags == FIXED_BALANCE || flags == VMC_BALANCE;
+        bool field = (flags == JOINT_FIELD || balance) && !wheel_slot(slot);
+        if (field && configured) {
+            unsigned index = (slot-1)%3;
+            uint16_t joint = value >> (16*index);
+            if (balance) motor_field(joint & 0xff00, (joint & 255) * (flags == VMC_BALANCE ? 4u : 2u));
+            else motor_field(joint, 2u * ((control >> (8*index)) & 255));
+        } else if (wheel_slot(slot)) {
+            motor_command(slot, int16_t(control), balance ? CONTROL_ENABLE | WHEEL_SPEED : flags);
+        } else motor_stop();
+
+        WheelFeedback feedback = motor_feedback(seq);
+        uint32_t low;
+        __builtin_memcpy(&low, &feedback.encoder, sizeof low);
+        bool extended = field || (wheel_slot(slot) && (flags & WHEEL_SPEED));
+        if (CAN1->TSR & CAN_TSR_TME0)
+            transmit((FEEDBACK_BASE + slot - 1) << 21, low, feedback.drive, extended ? 8 : 4);
+        else ++dropped;
     }
 }
