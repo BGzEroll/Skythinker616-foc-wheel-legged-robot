@@ -6,7 +6,8 @@
 static struct { int CCR1, CCR2, CCR3; } compare_regs;
 #define TIM2 (&compare_regs)
 #include "../app/foc.h"
-#include "../app/servo.h"
+#include "../app/observer.h"
+#include "../app/frames.h"
 #include "../../common/can_protocol.h"
 
 int main(void)
@@ -17,6 +18,28 @@ int main(void)
         if (wheel_integral(d) != i || wheel_duty(d) != i/100 ||
             wheel_status(d) != ((i&1) | ((i&2)<<6))) return 1;
     }
+    servo::ControlPair pair;
+    pair.first(0, 0x47ff0000, 0xfffffff0);
+    assert(pair.accept(0x47ff0000, 1000, false)); // DWT 回绕
+    pair.first(0, 0x47000000, 1100);
+    assert(pair.accept(0x47000000, 1300, true)); // 帧号回绕
+    pair.first(0, 0x47000000, 1300);
+    assert(!pair.accept(0x47000000, 1500, true));
+    pair.first(0, 0x47010000, 2000);
+    assert(!pair.accept(0x43010000, 3000, true));
+    pair.first(0, 0x47010000, 2000);
+    assert(!pair.accept(0x47010000, 66000, true));
+    assert(servo::paired_flags(3,0) && servo::paired_flags(0,3));
+
+    assert(!servo::plausible(16, 4800) && servo::plausible(16, 24000));
+    servo::Observer observer;
+    Rotor rotor{};
+    observer.reset(rotor, 4095);
+    for (int n=0; n<1000; ++n) observer.update(rotor, 0, 4800);
+    assert(abs(rotor.rate) < 20);
+    for (int n=1; n<=1000; ++n) observer.update(rotor, n, 5000);
+    assert(abs(rotor.rate-52429) < 30); // 5000 cycles = 320/4096 ms
+
     servo::VelocityPI pi;
     Params p{};
     p.v[P_KP] = 38;

@@ -249,7 +249,13 @@ extern "C" void DMA1_Channel7_IRQHandler()
     Rotor r = rotor[published];
     unsigned delta = now - r.stamp;
     int jump = ((raw - int(r.raw) + 2048) & 4095) - 2048;
-    bool tracking = fresh && delta < servo::stale;
+    // 超时恰好跨在两个 FOC 采样点之间时，也要留出一整帧无效期供 TIM2 断驱。
+    bool tracking = fresh;
+    if (tracking && delta >= servo::stale) {
+        fresh = false;
+        ++errors;
+        return;
+    }
     if (tracking && !servo::plausible(jump, delta)) {
         ++errors;
         ++rejected;
