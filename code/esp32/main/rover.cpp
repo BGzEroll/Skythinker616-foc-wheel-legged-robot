@@ -1,4 +1,5 @@
 #include <cmath>
+#include <iterator>
 #include <algorithm>
 #include "rover.h"
 
@@ -18,17 +19,20 @@ bool Estimate::update(const Attitude &a,const Sample &r,const Height &h,bool rol
     s.pitch=a.pitch; s.rate=a.rate;
     s.roll=a.roll; s.rollRate=a.roll_rate; s.yawRate=a.yaw_rate;
     if(!rolling)return true;
-    float rod[2], u[2], d;
+    float rod[2], u[2];
     for(int side=0;side<2;side++){
-        int j=2*side,k=3*side,dir=side?1:-1;
-        float front=-.154685f+dir*offset(r.angle[k],joints.travel[j])*radians;
-        float rear=3.296278f+dir*offset(r.angle[k+1],joints.travel[j+1])*radians;
-        if(!vmc_position(front,rear,&u[side],&d))return false;
-        // 轮编码器的定子固定在前小腿，纯滚动时须补回其相对转角。
-        rod[side]=atan2f(d-.05f*sinf(front),u[side]-.03f-.05f*cosf(front));
-        if(!running)rod0[side]=rod[side];
-        rod[side]-=rod0[side];
         const auto &l=h.legs[side];
+        LegGeometry low;
+        if(!h.age){
+            int j=2*side,k=3*side,dir=side?1:-1;
+            float front=-.154685f+dir*offset(r.angle[k],joints.travel[j])*radians;
+            float rear=3.296278f+dir*offset(r.angle[k+1],joints.travel[j+1])*radians;
+            if(!vmc_geometry(front,rear,&low))return false;
+        }
+        const auto &g=h.age?l.geometry:low;
+        u[side]=g.u;
+        if(!running)rod0[side]=g.rod;
+        rod[side]=g.rod-rod0[side];
         s.length[side]=h.extension[side];
         s.swing[side]=l.angle-l.angle0;
         s.dl[side]=l.rate_length;
@@ -100,15 +104,21 @@ static void solve(float mm,unsigned samples,const float *x,bool joint,float *res
         lo=1+std::min(2,int(node));
         w=node-(lo-1);
     }
-    auto mix=[=](int row,int col){
-        const float a=joint?coupled[lo][row][col]:dual[lo][row][col];
-        const float b=joint?coupled[lo+1][row][col]:dual[lo+1][row][col];
-        return a+w*(b-a);
+    auto apply=[&](const auto &gains){
+        const auto &a=gains[lo],&b=gains[lo+1];
+        for(unsigned i=0;i<std::size(a);++i){
+            float sum=0;
+            for(unsigned j=0;j<std::size(a[i]);++j){
+                float gain=a[i][j]+w*(b[i][j]-a[i][j]);
+                sum+=gain*x[j];
+            }
+            result[i]=sum;
+        }
+        int i=0;
+        for(int j:{0,2,8})schedule[i++]=a[0][j]+w*(b[0][j]-a[0][j]);
     };
-    for(int i=0;i<(joint?6:2);++i){
-        for(int j=0;j<(joint?24:10);++j)result[i]+=mix(i,j)*x[j];
-    }
-    schedule[0]=mix(0,0);schedule[1]=mix(0,2);schedule[2]=mix(0,8);
+    if(joint)apply(coupled);
+    else apply(dual);
 }
 
 bool Controller::feedback(const Sample &r,const Attitude &a,const Height &h,

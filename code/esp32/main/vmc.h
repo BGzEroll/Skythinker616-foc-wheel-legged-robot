@@ -10,6 +10,10 @@ extern "C" {
 bool vmc_torque(float u,float d,float swing,float push,float torque[2]);
 
 /* 两大腿机械角由 +u 顺时针转向 +d。取轮轴在两膝连线下方的分支。 */
+typedef struct {
+    float u,d,rod,radial[2],tangent[2];
+} LegGeometry;
+bool vmc_geometry(float front,float rear,LegGeometry *out);
 bool vmc_position(float front,float rear,float *u,float *d);
 #ifdef __cplusplus
 }

@@ -42,6 +42,9 @@ mkdir "$out/freertos"
 touch "$out/freertos/FreeRTOS.h"
 echo 'extern "C" void vTaskDelay(int);' > "$out/freertos/task.h"
 echo 'extern "C" int64_t esp_timer_get_time(void);' > "$out/esp_timer.h"
+"${CXX:-c++}" -std=gnu++20 -O2 -Wall -Wextra -Werror -Wno-missing-field-initializers -I../main -I../../common \
+    check_rover.cpp ../main/{rover,preview,fixed_lqr,vmc}.cpp -o "$out/check_rover"
+"$out/check_rover"
 build_test check_drive -I"$out" ../main/{drive,rover,preview,fixed_lqr,vmc}.cpp
 "$out/check_drive"
 python3 -B check_stand_session.py

@@ -1,0 +1,7 @@
+[mapping:rover]
+archive: libmain.a
+entries:
+    drive (noflash)
+    rover (noflash)
+    vmc (noflash)
+    preview (noflash)

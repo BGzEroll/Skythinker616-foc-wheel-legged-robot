@@ -17,6 +17,10 @@ int main(void)
         position=fmaxf(position,hypotf(x-u,d-y));
         if(!vmc_torque(x,d,s,f,t) || !isfinite(t[0]) || !isfinite(t[1]))return 1;
         worst=fmaxf(worst,fmaxf(fabsf(t[0]-a),fabsf(t[1]-b)));
+        LegGeometry g;
+        if(!vmc_geometry(angle[0],angle[1],&g))return 1;
+        for(int j=0;j<2;j++)
+            worst=fmaxf(worst,fabsf(g.radial[j]*f+g.tangent[j]*s/hypotf(u,y)-t[j]));
         n++;
     }
     printf("%u poses/loads, max torque error %.8g Nm\n",n,worst);

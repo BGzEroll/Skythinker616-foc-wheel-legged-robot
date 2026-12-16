@@ -8,6 +8,7 @@ enum { LEG_SETTLE=150 };
 typedef struct {float kp,kd,swing,damping,support,ki;} LegGains;
 typedef struct {
     LegGains tuning;
+    LegGeometry geometry;
     float length0,angle0,length,angle,dl,da,integral,trim,velocity_mix,rate_length,rate_angle;
 } LegState;
 
@@ -18,7 +19,9 @@ static inline bool leg_measure(LegState *s,int side,const JointCalibration *p,co
     int f=offset(r->angle[k],p->travel[j]), b=offset(r->angle[k+1],p->travel[j+1]);
     const float rad=6.28318531f/4096;
     /* 侧视低姿态局部几何，名义下伸 61 mm。参考计数来自此前低姿态相位试验。 */
-    if(!vmc_position(-.154685f+dir*f*rad,3.296278f+dir*b*rad,u,d))return false;
+    if(!vmc_geometry(-.154685f+dir*f*rad,3.296278f+dir*b*rad,&s->geometry))return false;
+    *u=s->geometry.u;
+    *d=s->geometry.d;
     float len=hypotf(*u,*d),a=atan2f(*u,*d);
     if(tick<60){
         s->length0+=(len-s->length0)/(tick+1);
@@ -33,12 +36,10 @@ static inline bool leg_measure(LegState *s,int side,const JointCalibration *p,co
     return true;
 }
 
-static inline bool leg_voltage(int side,const JointCalibration *p,float u,float d,
-                               float swing,float push,int unit_mv,float envelope,int volts[2],ControlFrame *out)
+static inline bool leg_apply(int side,const JointCalibration *p,const float tau[2],int unit_mv,float envelope,int volts[2],ControlFrame *out)
 {
     int j=2*side,dir=side ? 1 : -1;
-    float tau[2];
-    if(!vmc_torque(u,d,swing,push,tau))return false;
+
     for(int m=0;m<2;m++){
         int q=lroundf(-dir*tau[m]/(.000030f*unit_mv));
         int mag=lroundf(envelope*fminf(abs(q),p->amplitude[j+m]));
@@ -49,6 +50,13 @@ static inline bool leg_voltage(int side,const JointCalibration *p,float u,float 
     return true;
 }
 
+static inline bool leg_voltage(int side,const JointCalibration *p,float u,float d,
+                               float swing,float push,int unit_mv,float envelope,int volts[2],ControlFrame *out)
+{
+    float tau[2];
+    return vmc_torque(u,d,swing,push,tau) && leg_apply(side,p,tau,unit_mv,envelope,volts,out);
+}
+
 static inline bool leg_output(LegState *s,int side,const JointCalibration *p,const Sample *r,
                        int tick,float step,float velocity,float envelope,int volts[2],ControlFrame *out)
 {
@@ -57,8 +65,7 @@ static inline bool leg_output(LegState *s,int side,const JointCalibration *p,con
     int j=2*side;
     float len=s->length,a=s->angle;
     /* 由实际构型计算径向、切向等效力臂。随构型调节刚度和阻尼。 */
-    float radial[2],tangent[2];
-    if(!vmc_torque(u,d,0,1,radial)||!vmc_torque(u,d,len,0,tangent))return false;
+    const float *radial=s->geometry.radial,*tangent=s->geometry.tangent;
     float gain=.00082f/(radial[0]*radial[0]+radial[1]*radial[1]);
     float lateral=.00064f/(tangent[0]*tangent[0]+tangent[1]*tangent[1]);
     float e=s->length0+step-len;
@@ -86,7 +93,9 @@ static inline bool leg_output(LegState *s,int side,const JointCalibration *p,con
     if(tick>=LEG_SETTLE && fabsf(e)<.002f && (push<ceiling || e<0))
         s->integral=fmaxf(-1.2f,fminf(1.2f,s->integral+5*g.ki*gain*e));
     push=fminf(push,fmaxf(0,ceiling));
-    return leg_voltage(side,p,u,d,swing,push,30,envelope,volts,out);
+    float tau[2];
+    for(int m=0;m<2;m++)tau[m]=radial[m]*push+tangent[m]*swing/len;
+    return leg_apply(side,p,tau,30,envelope,volts,out);
 }
 
 static inline float smooth(float x)
