@@ -65,7 +65,9 @@ def install(doc):
         put(lb,get('Axle',i))
         y=1-2*i
         wc=w.Placement.Base
-        pivot(w,wc+V(0,89.15*y,0))
+        # 轮轴原点跟随轮胎中面，轮毂转轴约束仍取电机输出面。
+        mid=get('Tyre',i).Shape.optimalBoundingBox(False).Center.y
+        pivot(w,wc+V(0,mid,0))
         # 后膝球副和两小腿间的圆柱副一起消去冗余方程。
         # 连杆的其它轴向和倾斜自由度已由闭环的三个转动副限定。
         for side,u,l in [('前',uf,lf),('后',ub,lb)]:

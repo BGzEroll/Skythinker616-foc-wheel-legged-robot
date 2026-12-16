@@ -1,7 +1,7 @@
 [
   {
     "deg": 33,
-    "booleans": 212,
+    "booleans": 208,
     "interference_mm3": [],
     "wheel_L": 0.0,
     "posts_L": 0.0,
@@ -12,11 +12,13 @@
     "thigh_2": 0.0,
     "thigh_3": 0.0,
     "controller": 0.00016288953311916914,
-    "track_mm": 178.29999999999998
+    "track_mm": 184.0,
+    "outer_mm": 210.0,
+    "inner_mm": 158.0
   },
   {
     "deg": 15,
-    "booleans": 102,
+    "booleans": 98,
     "interference_mm3": [],
     "wheel_L": 0.0,
     "posts_L": 0.0,
@@ -27,11 +29,13 @@
     "thigh_2": 0.0,
     "thigh_3": 0.0,
     "controller": 0.00016288953311916914,
-    "track_mm": 178.29999999999998
+    "track_mm": 184.0,
+    "outer_mm": 210.0,
+    "inner_mm": 158.0
   },
   {
     "deg": 20,
-    "booleans": 102,
+    "booleans": 98,
     "interference_mm3": [],
     "wheel_L": 0.0,
     "posts_L": 0.0,
@@ -42,11 +46,13 @@
     "thigh_2": 0.0,
     "thigh_3": 0.0,
     "controller": 0.00016288953311916914,
-    "track_mm": 178.29999999999998
+    "track_mm": 184.0,
+    "outer_mm": 210.0,
+    "inner_mm": 158.0
   },
   {
     "deg": 25,
-    "booleans": 100,
+    "booleans": 96,
     "interference_mm3": [],
     "wheel_L": 0.0,
     "posts_L": 0.0,
@@ -57,11 +63,13 @@
     "thigh_2": 0.0,
     "thigh_3": 0.0,
     "controller": 0.00016288953311916914,
-    "track_mm": 178.29999999999998
+    "track_mm": 184.0,
+    "outer_mm": 210.0,
+    "inner_mm": 158.0
   },
   {
     "deg": 30,
-    "booleans": 98,
+    "booleans": 94,
     "interference_mm3": [],
     "wheel_L": 0.0,
     "posts_L": 0.0,
@@ -72,11 +80,13 @@
     "thigh_2": 0.0,
     "thigh_3": 0.0,
     "controller": 0.00016288953311916914,
-    "track_mm": 178.29999999999998
+    "track_mm": 184.0,
+    "outer_mm": 210.0,
+    "inner_mm": 158.0
   },
   {
     "deg": 35,
-    "booleans": 98,
+    "booleans": 94,
     "interference_mm3": [],
     "wheel_L": 0.0,
     "posts_L": 0.0,
@@ -87,11 +97,13 @@
     "thigh_2": 0.0,
     "thigh_3": 0.0,
     "controller": 0.00016288953311916914,
-    "track_mm": 178.29999999999998
+    "track_mm": 184.0,
+    "outer_mm": 210.0,
+    "inner_mm": 158.0
   },
   {
     "deg": 40,
-    "booleans": 98,
+    "booleans": 94,
     "interference_mm3": [],
     "wheel_L": 0.0,
     "posts_L": 0.0,
@@ -102,11 +114,13 @@
     "thigh_2": 0.0,
     "thigh_3": 0.0,
     "controller": 0.00016288953311916914,
-    "track_mm": 178.29999999999998
+    "track_mm": 184.0,
+    "outer_mm": 210.0,
+    "inner_mm": 158.0
   },
   {
     "deg": 45,
-    "booleans": 94,
+    "booleans": 90,
     "interference_mm3": [],
     "wheel_L": 0.0,
     "posts_L": 0.0,
@@ -117,11 +131,13 @@
     "thigh_2": 0.0,
     "thigh_3": 0.0,
     "controller": 0.00016288953311916914,
-    "track_mm": 178.29999999999998
+    "track_mm": 184.0,
+    "outer_mm": 210.0,
+    "inner_mm": 158.0
   },
   {
     "deg": 50,
-    "booleans": 94,
+    "booleans": 90,
     "interference_mm3": [],
     "wheel_L": 0.0,
     "posts_L": 0.0,
@@ -132,11 +148,13 @@
     "thigh_2": 0.0,
     "thigh_3": 0.0,
     "controller": 0.00016288953311916914,
-    "track_mm": 178.29999999999998
+    "track_mm": 184.0,
+    "outer_mm": 210.0,
+    "inner_mm": 158.0
   },
   {
     "deg": 55,
-    "booleans": 94,
+    "booleans": 90,
     "interference_mm3": [],
     "wheel_L": 0.0,
     "posts_L": 0.0,
@@ -147,11 +165,13 @@
     "thigh_2": 0.0,
     "thigh_3": 0.0,
     "controller": 0.00016288953311916914,
-    "track_mm": 178.29999999999998
+    "track_mm": 184.0,
+    "outer_mm": 210.0,
+    "inner_mm": 158.0
   },
   {
     "deg": 60,
-    "booleans": 94,
+    "booleans": 90,
     "interference_mm3": [],
     "wheel_L": 0.0,
     "posts_L": 0.0,
@@ -162,11 +182,13 @@
     "thigh_2": 0.0,
     "thigh_3": 0.0,
     "controller": 0.00016288953311916914,
-    "track_mm": 178.29999999999998
+    "track_mm": 184.0,
+    "outer_mm": 210.0,
+    "inner_mm": 158.0
   },
   {
     "deg": 65,
-    "booleans": 94,
+    "booleans": 90,
     "interference_mm3": [],
     "wheel_L": 0.0,
     "posts_L": 0.0,
@@ -177,6 +199,8 @@
     "thigh_2": 0.0,
     "thigh_3": 0.0,
     "controller": 0.00016288953311916914,
-    "track_mm": 178.29999999999998
+    "track_mm": 184.0,
+    "outer_mm": 210.0,
+    "inner_mm": 158.0
   }
 ]

@@ -49,7 +49,10 @@ for angle in (33,15,20,25,30,35,40,45,50,55,60,65):
         for k in [2*i,2*i+1]:
             row['thigh_'+str(k)]=match(axes(get('Thigh',k),1.6),axes(get('HipRotor',k),1.5),4)
     row['controller']=match(axes(doc.MainBoard,1.35,2),axes(doc.Chassis,1.125,2),4)
-    row['track_mm']=world(doc.Tyre).optimalBoundingBox(False).Center.y-world(doc.Tyre001).optimalBoundingBox(False).Center.y
+    left,right=(world(t).optimalBoundingBox(False) for t in (doc.Tyre,doc.Tyre001))
+    row['track_mm']=left.Center.y-right.Center.y
+    row['outer_mm']=left.YMax-right.YMin
+    row['inner_mm']=left.YMin-right.YMax
     report.append(row)
     (root/'solid_checks.json').write_text(json.dumps(report,indent=2))
 
