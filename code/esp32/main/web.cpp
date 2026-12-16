@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "esp_http_server.h"
+#include "lwip/sockets.h"
 #include "esp_app_desc.h"
 #include "hub.h"
 #include "cJSON.h"
@@ -31,7 +32,7 @@ static esp_err_t page(httpd_req_t *r)
 /* HTTP 和 WebSocket 共用 httpd 任务，文本字段全部由固件提供。 */
 static esp_err_t status(httpd_req_t *r)
 {
-    static char json[6144];
+    static char json[8192];
     snapshot(&s);
     char *p = json;
     p += sprintf(p,"{\"firmware\":\"%s\",\"busy\":%d,\"message\":\"%s\",\"scans\":%u,\"devices\":[",
@@ -72,6 +73,18 @@ static esp_err_t status(httpd_req_t *r)
                  1000*d->demand,deg*d->demand_yaw,d->command_age,d->peak_compute_us,d->peak_can_us,d->peak_tick_us,d->saturated,
                  deg*d->leg_swing[0],deg*d->leg_swing[1],deg*d->leg_swing_rate[0],deg*d->leg_swing_rate[1],
                  1000*d->leg_rate[0],1000*d->leg_rate[1]);
+    if(!r->user_ctx && httpd_req_get_url_query_len(r)){
+        char query[24];
+        if(httpd_req_get_url_query_str(r,query,sizeof query)==ESP_OK && !strcmp(query,"motion=1")){
+            p+=sprintf(p,"\"motion\":[");
+            int n=0;
+            for(const auto &v:d->history)if(v.tick)
+                p+=sprintf(p,"%s[%u,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d]",n++?",":"",
+                    v.tick,v.v,v.w,v.ramp,v.shaped,v.speed,v.turn,v.yaw_rate,
+                    v.pitch,v.roll,v.swing,v.trim,v.height,v.ff);
+            p+=sprintf(p,"],");
+        }
+    }
     p += sprintf(p,"\"stop_check\":{\"reason\":\"%s\",\"invalid\":%u,\"valid\":%u,\"attempts\":%u,\"boards\":[",
                  d->reason?d->reason:"",d->invalid_mask,d->off_valid,d->off_attempts);
     for(int i=0;i<SLOT_COUNT;i++){
@@ -303,8 +316,8 @@ static esp_err_t drive_request(httpd_req_t *r)
     }else if(!strcmp(op,"velocity") || !strcmp(op,"move")){
         bool velocity=!strcmp(op,"velocity");
         int v,w;
-        if(!number(velocity?"v":"mm",velocity?-140:-300,velocity?140:300,v) ||
-           !number(velocity?"w":"deg",velocity?-60:-90,velocity?60:90,w))
+        if(!number(velocity?"v":"mm",velocity?-MAX_LINEAR:-300,velocity?MAX_LINEAR:300,v) ||
+           !number(velocity?"w":"deg",velocity?-MAX_TURN:-90,velocity?MAX_TURN:90,w))
             return httpd_resp_send_err(r,HTTPD_400_BAD_REQUEST,"请检查运动指令");
         ok=request_motion({velocity?MOTION_VELOCITY:MOTION_DISTANCE,v*.001f,w*.017453293f});
     }else{
@@ -391,6 +404,11 @@ bad:
 void web_init(void)
 {
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
+    cfg.open_fn=[](httpd_handle_t,int fd)->esp_err_t{
+        int yes=1;
+        setsockopt(fd,IPPROTO_TCP,TCP_NODELAY,&yes,sizeof yes);
+        return ESP_OK;
+    };
     cfg.stack_size = 8192;
     cfg.core_id = 0;
     cfg.lru_purge_enable = true;

@@ -86,6 +86,9 @@ bool Estimate::update(const Attitude &a,const Sample &r,const Height &h,bool rol
 void Reference::advance(const MotionRequest *input,uint32_t now,bool park)
 {
     if(input){
+        // 在回中制动期间保持同一套规划参数，不在加速途中切换时间常数。
+        if(stopped() && fabsf(velocity)<.0001f && input->mode!=MOTION_HOLD)
+            joystick=input->mode==MOTION_VELOCITY;
         command=*input;
         end=position+command.linear;
         endYaw=yaw+command.angular;
@@ -104,12 +107,12 @@ void Reference::advance(const MotionRequest *input,uint32_t now,bool park)
         x+=v*dt;
     };
     // 只约束运动参考的导数，不处理 LQI 的输出。
-    axis(position,speed,end,command.linear,.11f,.32f);
-    axis(yaw,rate,endYaw,command.angular,.90f,2.2f);
+    axis(position,speed,end,command.linear,.11f,joystick?.56f:.32f);
+    axis(yaw,rate,endYaw,command.angular,.90f,joystick?3.8f:2.2f);
 
     // 倒立摆平坦输出 z = 轮角 + 俯仰 / b。只平滑用户参考，反馈和限幅仍逐拍直通。
     // 两级一阶环节的速度差给出解析导数，避免对测量值差分。
-    constexpr float tau=.080f;
+    float tau=joystick?.060f:.080f;
     float slope=(speed-first)/tau;
     first+=dt*slope;
     float jerk=(slope-acceleration)/tau;
@@ -118,7 +121,9 @@ void Reference::advance(const MotionRequest *input,uint32_t now,bool park)
     // 从未滤波里程精确扣除两个离散环节的滞后量，避免停住后累积偏差。
     path=position-(tau-dt)*(first+velocity);
     // 按 25 mm 联合增益折算为共模轮速，留出模型误差余量。推导见 rover_motion.m。
-    feedforward=-5.7f*acceleration-.45f*jerk;
+    // 摇杆换向时先把一部分倾身分给共摆，减小轮速对加速度阶跃的反冲。
+    swing=joystick ? -.078f*slope : 0;
+    feedforward=joystick ? -5.4f*acceleration-.18f*jerk : -5.7f*acceleration-.45f*jerk;
 }
 
 void Controller::output(Sample &r,bool steering,DriveStatus &status)
@@ -207,7 +212,18 @@ bool Controller::feedback(const Sample &r,const Attitude &a,const Height &h,
     if(!saturated)integral=symmetric(integral+dt*(theta+s.pitch+stator),4.f);
     if(!steering && fabsf(difference)<5 && abs(r.ref)+abs(r.differential)<4000)
         yawIntegral=symmetric(yawIntegral+dt*x[4],.5f);
-    legs={u[2],u[3],u[4],u[5]};
+    legs={u[2],u[3],u[4],u[5],reference.swing};
+    if(d.ticks%5==0){
+        // 100 Hz 同拍快照。环形缓存只由 CAN 任务写，HTTP 从发布副本读取。
+        auto mm=[](float v){return int16_t(lroundf(v*1000));};
+        auto deg=[](float v){return int16_t(lroundf(v*5729.578f));};
+        d.history[(d.ticks/5)%MOTION_SAMPLES]={
+            d.ticks+1,mm(reference.inputSpeed()),deg(reference.inputTurn()),
+            mm(reference.speed),mm(reference.velocity),mm(s.velocity),
+            deg(reference.rate),deg(s.yawRate),deg(s.pitch),deg(s.roll),
+            deg(level.angle),deg(level.trim),int16_t(lroundf(ext*10000)),
+            int16_t(lroundf(reference.feedforward*100))};
+    }
     d.distance=s.distance;d.speed=s.velocity;
     d.yaw=s.yaw;d.yaw_rate=s.yawRate;d.turn=r.differential*.01f;
     d.target_m=reference.position;d.target_yaw=reference.yaw;

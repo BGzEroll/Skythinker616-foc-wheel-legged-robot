@@ -7,7 +7,7 @@ typedef struct {
 } Level;
 
 // 上层约束分配前的共摆、差摆、公共高度、差高（以半轮距归一化）。
-typedef struct { float swing,skew,lift,roll; } LegTargets;
+typedef struct { float swing,skew,lift,roll,anticipation; } LegTargets;
 
 static inline float symmetric(float value,float bound)
 {
@@ -22,7 +22,7 @@ static inline void level_step(Level *l,const Attitude *a,bool enabled,float step
     float w=l->weight;
     float middle=fmaxf(0,fminf(1,fminf((step-.015f)/.015f,(.060f-step)/.016f)));
     float limit=w*(.11f+.13f*middle);
-    float trim=w*target->swing,roll=w*target->roll;
+    float trim=w*(target->swing+target->anticipation),roll=w*target->roll;
     if(!enabled || room<=0){
         l->pitch_i=l->roll_i=0;
     }else{
@@ -32,7 +32,10 @@ static inline void level_step(Level *l,const Attitude *a,bool enabled,float step
             l->roll_i=symmetric(l->roll_i+.002f*w*a->roll,w*.062f/2.4f);
     }
     // 只规划关节参考，保留摆角和伸缩的行程包络，轮速不经过这里。
-    l->trim+=symmetric(.025f*(symmetric(trim,limit)-l->trim),.00044f);
+    // 共摆前馈与原调平共用行程和限速。升降时为轴向运动保留速度余量。
+    float dynamic=w*fminf(1,fabsf(target->anticipation)*170)*(1-.5f*moving);
+    l->trim+=symmetric((.025f+.007f*dynamic)*(symmetric(trim,limit)-l->trim),
+                       .00044f+.00050f*dynamic);
     float left=fmaxf(0,limit-fabsf(l->trim));
     l->skew=symmetric(w*target->skew,fminf(left,.012f));
     float diff=.092f*(roll-w*moving*(.29f*a->roll+.010f*a->roll_rate));

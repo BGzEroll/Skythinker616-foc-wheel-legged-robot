@@ -45,6 +45,12 @@ typedef struct {
     uint32_t stamp;
 } MotionRequest;
 typedef struct {
+    unsigned tick;
+    int16_t v, w, ramp, shaped, speed, turn, yaw_rate, pitch, roll, swing, trim, height, ff;
+} MotionSample;
+enum { MOTION_SAMPLES=16, MAX_LINEAR=200, MAX_TURN=90 };
+typedef struct {
+    MotionSample history[MOTION_SAMPLES];
     int phase, target, enabled, peak_speed, peak_slot, peak_mean;
     float mm[2],trim_deg,swing_deg,diff_mm,weight,wheel;
     unsigned ticks, overruns, peak_compute_us, peak_can_us, peak_tick_us, saturated;

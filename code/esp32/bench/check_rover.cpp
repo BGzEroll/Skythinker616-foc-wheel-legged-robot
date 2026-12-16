@@ -28,11 +28,11 @@ int main()
     rover::Reference run;
     float area=0;
     for(int i=0;i<2600;i++){
-        MotionRequest cmd{MOTION_VELOCITY,i<950?.14f:-.14f,0,now};
+        MotionRequest cmd{MOTION_VELOCITY,i<950?.20f:-.20f,0,now};
         run.advance(i<1700 ? &cmd:nullptr,now,false);
         now+=2000;
         area+=rover::dt*run.velocity;
-        assert(fabsf(run.path-area)<.00001f && fabsf(run.feedforward)<3);
+        assert(fabsf(run.path-area)<.00001f && fabsf(run.feedforward)<4.25f && fabsf(run.swing)<.044f);
         if(i==60)assert(run.feedforward<0);
         if(i==1040)assert(run.feedforward>0);
     }
