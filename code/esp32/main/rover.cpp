@@ -6,7 +6,7 @@
 namespace rover {
 using std::clamp;
 
-bool Estimate::update(const Attitude &a,const Sample &r,const Height &h,bool rolling)
+bool Estimate::update(const Attitude &a,const Sample &r,const Height &h,bool rolling,bool yawCommand)
 {
     int angles[6]={0,0,r.angle[2],0,0,r.angle[5]};
     int speeds[6]={0,0,r.wheel[0],0,0,r.wheel[1]};
@@ -54,11 +54,30 @@ bool Estimate::update(const Attitude &a,const Sample &r,const Height &h,bool rol
     }
     float turn=remainderf(gyro-lastGyro,6.28318531f);
     lastGyro=gyro;
-    // 以陀螺为主，轮差提供慢速漂移约束。抑制打滑产生的跳变。
-    heading+=clamp(enc-lastEncoder,-.02f,.02f);
+    float wheelTurn=clamp(enc-lastEncoder,-.02f,.02f);
     lastEncoder=enc;
-    s.yaw+=turn;
-    s.yaw+=.002f*symmetric(heading-s.yaw,.18f);
+    s.yawRate-=bias;
+    s.yaw+=turn-dt*bias;
+    // 转动期间轮差易受接触滑移和腿部运动影响。制动结束再从当前方向累计轮差。
+    if(yawCommand || fabsf(s.yawRate)>.14f)turning=125;
+    if(turning){
+        --turning;
+        heading=s.yaw;
+        calm=0;
+    }else{
+        heading+=wheelTurn;
+        s.yaw+=.002f*symmetric(heading-s.yaw,.18f);
+        // 静止保持时每秒估一次剩余零偏，避开起步、转向与升降。
+        if(fabsf(s.speed)>.8f || fabsf(h.velocity)>.002f)calm=0;
+        if(!calm)gyroSum=wheelSum=0;
+        gyroSum+=turn;
+        wheelSum+=wheelTurn;
+        if(++calm==500){
+            if(fabsf(wheelSum)<.01f && fabsf(gyroSum)<.025f)
+                bias+=.5f*(gyroSum-wheelSum-bias);
+            calm=0;
+        }
+    }
     s.distance=path-origin;
     s.velocity=radius*(s.speed+a.rate+rodRate);
     return true;
@@ -142,7 +161,7 @@ static void solve(float mm,unsigned samples,const float *x,bool joint,float *res
 bool Controller::feedback(const Sample &r,const Attitude &a,const Height &h,
                           bool folding,int elapsed,bool steering,bool park,DriveStatus &d)
 {
-    if(!sensors.update(a,r,h,!steering))return false;
+    if(!sensors.update(a,r,h,!steering,fabsf(reference.rate)>.01f))return false;
     const auto &s=sensors.state;
     unsigned n=sensors.samples();
     if(n==1)origin=s.angle+s.pitch/.325f;

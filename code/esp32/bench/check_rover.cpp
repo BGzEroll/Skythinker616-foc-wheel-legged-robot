@@ -49,6 +49,25 @@ int main()
         c.feedback(r0,a,h,false,0,false,false,d);
     }
     assert(d.mobile && !d.coupled);
+    // 模拟轮差少报 6° 的转动，结束后观察 3 s。轮差恢复约束时不得拉回旧累计角。
+    uint32_t previous=now;
+    rover::Estimate estimate;
+    for(int i=0;i<3500;i++){
+        float progress=fminf(1,fmaxf(0,(i-1000)*.001f));
+        float angle=progress*1.57079633f;
+        a.q[0]=cosf(.5f*angle);
+        a.q[3]=sinf(.5f*angle);
+        int step=lroundf(progress*1.46608f*rover::track/(2*rover::radius*rover::radians));
+        r0.angle[2]=(-step)&4095;
+        r0.angle[5]=step&4095;
+        a.stamp=r0.us=now+=2000;
+        estimate.update(a,r0,h,true,i>=1000 && i<=2000);
+    }
+    assert(fabsf(estimate.state.yaw-1.57079633f)<.001f);
+    a.q[0]=1;a.q[3]=0;
+    r0.angle[2]=r0.angle[5]=0;
+    a.stamp=r0.us=now=previous;
+
     a.pitch=.47f;
     a.rate=3;
     a.yaw_rate=2;

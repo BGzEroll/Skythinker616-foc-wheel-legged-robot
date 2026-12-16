@@ -15,11 +15,13 @@ class Estimate {
     Balance aligned{};
     WheelHistory history{};
     float heading=0, lastGyro=0, lastEncoder=0, origin=0, rod0[2]{}, rodRate=0;
+    float bias=0, gyroSum=0, wheelSum=0;
+    unsigned turning=0, calm=0;
     bool running=false;
 public:
     State state{};
     unsigned samples() const { return aligned.evaluations; }
-    bool update(const Attitude &a,const Sample &sample,const Height &height,bool rolling);
+    bool update(const Attitude &a,const Sample &sample,const Height &height,bool rolling,bool yawCommand);
 };
 
 class Reference {
