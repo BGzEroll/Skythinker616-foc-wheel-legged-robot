@@ -5,7 +5,7 @@ T=readtable(fullfile(inputs,'inertia.csv'),'VariableNamingRule','preserve','Text
 D=readtable(fullfile(inputs,'parameters.csv'),'VariableNamingRule','preserve','TextType','string','Encoding','UTF-8');
 mm=@(key) D{startsWith(D{:,1},key),4}/1000;
 p.a=mm("大腿两轴"); p.b=mm("小腿两轴"); p.h=mm("同侧两关节")/2;
-p.r=mm("装胎外径")/2; p.track=mm("左右轮距");
+p.r=mm("装胎外径")/2; p.track=mm("左右轮距"); p.tyreWidth=mm("单胎宽度");
 p.flex=33; k=p.h+p.a*cosd(p.flex); z=sqrt(p.b^2-k^2);
 p.L=z+p.a*sind(p.flex); p.shin=atan2d(z,k);
 % 只统计装配下一级的 11 个刚体。参考姿态全局张量已经是 kg·m²。

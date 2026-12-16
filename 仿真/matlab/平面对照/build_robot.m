@@ -12,7 +12,7 @@ set_param(mdl,'SimMechanicsOpenEditorOnUpdate','on','ReturnWorkspaceOutputs','on
     'LimitDataPoints','off','SignalLogging','on','StopTime','5','MaxStep','0.001','RelTol','1e-4','SimscapeLogType','all','SimscapeLogLimitData','off');
 set_param(b(23),'BrickDimensions','[1.3 0.05 0.28]')
 set_param(b(31),'BrickDimensions','[0.10 0.046 0.105]','GraphicDiffuseColor','[.18 .27 .38]');
-set_param(b(32),'CylinderRadius',v(p.r),'CylinderLength','0.026','GraphicDiffuseColor','[.11 .12 .16]');
+set_param(b(32),'CylinderRadius',v(p.r),'CylinderLength',v(p.tyreWidth),'GraphicDiffuseColor','[.11 .12 .16]');
 set_param(b(78),'TranslationStandardOffset','0');
 for i=[37 38],set_param(b(i),'TranslationStandardOffset',v(p.h));end
 for i=[41 49],set_param(b(i),'L',v(p.a));end

@@ -23,7 +23,7 @@ for mm=[15 25 37 50 62]
         for w=[30 50]
             [A,B]=plant(a,b,c,g,tau,w);
             for on=0:1
-                r=trial(A,B,a,on,mm,.026);
+                r=trial(A,B,a,on,mm,.026,p.track/2);
                 rows(end+1,:)=[mm tau w on r]; %#ok<AGROW>
             end
         end
@@ -31,7 +31,7 @@ for mm=[15 25 37 50 62]
     if mm==37
         [A,B]=plant(a,b,c,g,.015,42);
         disp('37 mm 大扰动')
-        disp(trial(A,B,a,1,mm,.125))
+        disp(trial(A,B,a,1,mm,.125,p.track/2))
     end
     disp(K)
 end
@@ -42,7 +42,7 @@ for on=0:1
 end
 end
 
-function r=trial(A,B,a,on,mm,force)
+function r=trial(A,B,a,on,mm,force,halfTrack)
 % 用实车低/高两组增益插值。附加项按联合解约简，计入腿摆反馈滤波及姿态采样。
 dt=.002; x=zeros(9,1); b=min(1,max(0,(mm-6)/22));b=b*b*(3-2*b);
 K=(1-b)*[5.548154 2.782816 73.606805 9.485124 -.044789 8.745432]+...
@@ -59,7 +59,7 @@ for i=1:5000
     if on
         trim=trim+sat((sat(-.49*p+.009*q-2.414*x(9),limit)-trim)*.025,.00044);
         ri=sat(ri+.002*2.4*rho,.062);
-        diff=diff+sat((sat(.08915*(.45*rho+.012*dr+ri),.0055)-diff)*.05,.00004);
+        diff=diff+sat((sat(halfTrack*(.45*rho+.012*dr+ri),.0055)-diff)*.05,.00004);
     end
     u=K*[x(1:2);p-.98*on*ang;q-.65*on*speed;x(5:6)];
     u=sat(x(5)+(u-x(5))/(1+4*(1-b)+on*min(1,max(0,(39-mm)/14))),40);
@@ -68,7 +68,7 @@ for i=1:5000
     v(4)=v(4)-dt*a*(p0+load*force);
     v(6)=x(6)+dt*(x(1)+p-.98*on*ang);
     v(9)=sat(x(9)+dt*p,limit/2.414);
-    droll=(deg2rad(2+load)-diff/.08915-roll)/.05;roll=roll+dt*droll;
+    droll=(deg2rad(2+load)-diff/halfTrack-roll)/.05;roll=roll+dt*droll;
     x=v;z(i,:)=[rad2deg([p roll]) x(2) u .0325*(x(1)+p-.98*ang)*1000];
 end
 r=[max(abs(z(2751:3000,1:2))) max(abs(z(4501:end,1:2))) max(abs(z(:,3:end)))];

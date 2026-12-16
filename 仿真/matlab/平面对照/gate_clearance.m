@@ -1,6 +1,6 @@
 function gap=gate_clearance(T)
 % 逐帧把六组 CAD 网格投影到纵向平面，求各自凸包在横梁宽度内的最高点。
-% 立柱内间距 248 mm，车宽 204.3 mm，平面模型无横移。
+% 立柱内间距 248 mm，双胎外宽 210 mm，平面模型无横移。
 c=course_spec;
 left=c.gate-c.width/2; right=c.gate+c.width/2;
 [mesh,X,Z,A]=robot_mesh(T);

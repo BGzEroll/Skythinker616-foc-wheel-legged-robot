@@ -27,7 +27,8 @@ static void level_step(Level *l,const Attitude *a,bool enabled,float step,float 
     l->roll_i=symmetric(l->roll_i+.0048f*a->roll,w*.062f);
     /* 快速升降时避免将连杆振动作为横滚指令再放大。保留静态偏载补偿。 */
     float correction=(.45f-.29f*moving)*a->roll+(.012f-.010f*moving)*a->roll_rate;
-    float diff=.08915f*(w*correction+l->roll_i);
+    const float half_track=.184f/2;  /* 双胎外宽 210 mm，单胎宽 26 mm */
+    float diff=half_track*(w*correction+l->roll_i);
     l->diff+=symmetric((.05f-.028f*moving)*(symmetric(diff,.0055f*w)-l->diff),.00004f);
 }
 
